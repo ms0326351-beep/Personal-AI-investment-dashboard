@@ -12,6 +12,18 @@
       "transactional": true,
       "dependencies": [],
       "productionApplicable": true
+    },
+    {
+      "id": "sec_raw_retention_v1",
+      "version": 2,
+      "filename": "002_sec_raw_retention.sql",
+      "sha256": "6cceb96c0128ad97612484b421ff9b127354e431e56fadb480a72e839724c05d",
+      "order": 2,
+      "purpose": "Immutable raw SEC XML, exact provenance and versioned reconciliation projections",
+      "minimumPostgresVersion": 18,
+      "transactional": true,
+      "dependencies": ["sec_ingestion_v1"],
+      "productionApplicable": true
     }
   ]
 }

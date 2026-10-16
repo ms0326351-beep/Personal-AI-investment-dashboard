@@ -5,10 +5,11 @@ Production connection, runtime wiring, active-version promotion, or scheduler.
 
 ## Migration boundary
 
-`migrations/002_sec_raw_retention.sql` is a new additive candidate artifact. It is
-NOT enrolled in the Production manifest; accepted Bootstrap V2 and existing
-migrations/checksums are unchanged. Production application requires independent
-manifest review, privilege review, target verification and WRITE authorization.
+`migrations/002_sec_raw_retention.sql` remains the local adapter test artifact.
+The separate `production/002_sec_raw_retention.sql` is enrolled as version 2 in
+the formal Production manifest; only its provenance comment differs. Accepted
+Bootstrap V2 and migration 001/checksums are unchanged. Production application
+still requires privilege review, target verification and WRITE authorization.
 The dedicated runner applies this SQL transactionally to a fresh random schema
 on an isolated local PostgreSQL 18 instance. It creates no cloud resource.
 
@@ -82,6 +83,11 @@ postgres:18 image and Docker Engine. Loopback-only random port, process marker,
 dedicated database and temporary schema verify test target before mutations.
 Ambient DB URLs/credentials and env files are not used. Container/tmpfs are removed
 in finally; no other Docker resource is removed. Local trust auth is not cloud auth.
+
+Run `node scripts/test-sec-migration-chain.mjs` for the actual formal execution
+entry: reviewed Bootstrap V2, fresh 001+002, 001-to-002 upgrade, no-op rerun,
+checksum/DDL/function/trigger failures and rollback. No database CREATE grant is
+needed for the migrator when bootstrap already owns/created sec_app correctly.
 
 Eight existing official SEC fixtures cover raw hash/process reinitialization,
 reparse, amendments, multiple owners, footnotes and unsupported/partial documents.

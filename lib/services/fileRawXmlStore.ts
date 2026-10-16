@@ -15,7 +15,7 @@ function validate(document:RawXmlDocument) {
     primaryDocument:r.primaryDocument,formType:r.formType,filingDate:r.filingDate,
     filingKey:secFilingKey(document.accessionNumber),sourceUrl:document.sourceUrl,retrievedAt:document.retrievedAt,rawXml:document.rawXml,
     presentationUrl:r.filingUrl,indexUrl:secAccessionDirectoryUrl(r.archiveCik,document.accessionNumber)+'index.json',
-    resolvedDocument:document.sourceUrl.split('/').at(-1)!,resolutionMethod:'index_unique_ownership'});
+    resolvedDocument:document.sourceUrl.split('/').at(-1)!,resolutionMethod:r.resolutionMethod??'index_unique_ownership'});
   if(!isDeepStrictEqual(document,rebuilt))throw new Error('RAW_RECORD_METADATA_MISMATCH');
 }
 /** Local durable filesystem only. Atomic no-replace hard-link publication after fsync.

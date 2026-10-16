@@ -20,6 +20,8 @@ export interface RawXmlDocument {
     parserSchemaVersion:string|null;
     parserStatus:'parsed'|'partial'|'unavailable';
     isAmendment:boolean;
+    /** Observed resolver decision; never reconstructed from the filename. */
+    resolutionMethod?:'index_primary_basename'|'index_unique_ownership';
   };
 }
 export interface RawXmlReference {key:string;rawXmlHash:string;hashBasis:'decoded_xml_utf8'}

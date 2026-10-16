@@ -28,7 +28,7 @@ export function prepareForm4Retention(envelope:SecResolvedXmlEnvelope):RawXmlDoc
       issuerCik:parsed.source?.issuer.identifier?.value??null,
       reportingOwnerCiks:parsed.source?.reportingOwners.map(o=>o.identity.identifier?.value??null)??[],
       periodOfReport:parsed.periodOfReport,parserVersion:SEC_FORM4_PARSER_VERSION,
-      parserSchemaVersion:parsed.source?.schemaVersion??null,parserStatus:parsed.status,isAmendment:metadata.formType==='4/A'}};
+      parserSchemaVersion:parsed.source?.schemaVersion??null,parserStatus:parsed.status,isAmendment:metadata.formType==='4/A',resolutionMethod:envelope.resolutionMethod}};
 }
 
 /** No client defaults, network side effects, repository writes or hidden retries. */

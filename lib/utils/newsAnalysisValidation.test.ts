@@ -20,7 +20,7 @@ test('initial panel renders closed and never fetches analysis',()=>{
 test('successful result separates market, inference and portfolio with safe links',()=>{
   assert.equal(isNewsAIResponse(result),true);
   const html=renderToStaticMarkup(createElement(NewsAIAnalysisContent,{result}));
-  for(const text of ['一般市場影響','我的投資組合影響','文中提及','AI 推論可能影響','非原文點名','AI 分析，非投資建議','AI 推論可能有誤','無直接關聯']) assert.ok(html.includes(text));
+  for(const text of ['一般市場影響','我的投資組合影響','股票直接提及','AI 推論可能影響','非原文點名','AI 分析，非投資建議','AI 推論可能有誤','無直接關聯']) assert.ok(html.includes(text));
   assert.match(html,/href="\/stock\/NVDA"/);assert.match(html,/href="\/people#jensen-huang"/);
   assert.match(html,/impact-uncertain/);assert.doesNotMatch(html,/class="(?:up|down)"/);
 });

@@ -1,4 +1,4 @@
-import test, { beforeEach } from 'node:test';
+import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { POST } from '../../app/api/news/[id]/analysis/route';
 import { newsItemSnapshots } from './news/newsItemSnapshots';
@@ -7,10 +7,16 @@ import type { NewsItem } from '../types';
 import { analysisRequestGuard } from './newsAnalysisGuard';
 import { isNewsAIResponse } from '../utils/newsAnalysisValidation';
 
-beforeEach(t=>{
-  const previous=process.env.NEWS_AI_DAILY_LIMIT;
+let previousDailyLimit: string | undefined;
+
+beforeEach(()=>{
+  previousDailyLimit=process.env.NEWS_AI_DAILY_LIMIT;
   process.env.NEWS_AI_DAILY_LIMIT='1';
-  t.after(()=>{if(previous===undefined)delete process.env.NEWS_AI_DAILY_LIMIT;else process.env.NEWS_AI_DAILY_LIMIT=previous;});
+});
+
+afterEach(()=>{
+  if(previousDailyLimit===undefined)delete process.env.NEWS_AI_DAILY_LIMIT;
+  else process.env.NEWS_AI_DAILY_LIMIT=previousDailyLimit;
 });
 
 test('paused or unset limit returns 503 before shared guard, news lookup or analysis',async t=>{

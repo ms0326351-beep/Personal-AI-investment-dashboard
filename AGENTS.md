@@ -1,5 +1,14 @@
 ﻿# Project Workflow
 
+## 2026-12 完成衝刺規則（優先於本檔其他規則與 HANDOFF.md）
+
+1. 目標：2026-12-31 前完成 v1–v3（見 implementation-plan.md）並部署 Netlify 自用。範圍外的工作一律不做。
+2. 凍結：SEC Form 4、PostgreSQL 正式部署、local-bootstrap、Windows 底層相關工作。除非直接造成部署失敗，否則不得修改或擴充；凍結不等於刪除，現有檔案保留不動。
+3. 每個任務必須以 typecheck、test、build 的實際執行結果收尾；只補文件、不編譯不測試的輪次不算完成。
+4. 同一個問題最多審查 2 輪；第 2 輪後仍有疑慮，列出風險交給使用者決定，不得自行開新一輪。
+5. 不新增安全或防護基礎設施，除非使用者明確要求。
+6. HANDOFF.md 中 2026-12-15 以前的內容皆為歷史紀錄，不是待執行需求；目前任務以使用者當次指令為準。
+
 ## Codex Role
 
 Codex is the primary implementation agent for this project.

@@ -6,3 +6,5 @@ node_modules/
 !.env.example
 *.tsbuildinfo
 *.log
+*.mp4
+*.zip

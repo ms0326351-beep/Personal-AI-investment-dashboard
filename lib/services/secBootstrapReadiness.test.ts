@@ -16,6 +16,9 @@ const localInput = (): BootstrapPreparation => ({environment:'production',databa
 test('F exact bootstrap artifact checksum, ordering and separate approval', async()=>{
   const a=await loadBootstrapArtifact();assert.equal(migrationChecksum(a.sql),a.manifest.actions[0].sha256);
   assert.equal(a.manifest.requiresSeparateWriteApproval,true);
+  assert.equal(a.manifest.artifactVersion,4);
+  assert.match(a.sql,/REVOKE CREATE ON SCHEMA public FROM PUBLIC;/);
+  assert.doesNotMatch(a.sql,/REVOKE ALL ON SCHEMA public FROM PUBLIC|GRANT .* TO neon_service|GRANT .* TO neon_superuser/);
   assert.doesNotMatch(a.sql,/CREATE TABLE sec_filings|sec_migration_history/);
   assert.match(a.sql,/transaction_timeout='30s'/);assert.match(a.sql,/bootstrap_history/);
   assert.throws(()=>verifyBootstrapArtifact(a.manifest,a.sql+' '),{message:'Bootstrap checksum refused'});
@@ -73,7 +76,7 @@ if(process.env.SEC_PROVISIONING_LOCAL==='1')test('F disposable PG18 bootstrap re
     await t.test('retry after rollback bootstraps once and same UUID verifies',async()=>{
       await admin.query(plan.sql);assert.equal((await productionPreflight(admin,target)).status,'VERIFIED');
       const h=await scalar('SELECT version,template_sha256,status FROM sec_admin.bootstrap_history');
-      assert.deepEqual(h,{version:2,template_sha256:plan.manifest.actions[0].sha256,status:'COMPLETE'});
+      assert.deepEqual(h,{version:4,template_sha256:plan.manifest.actions[0].sha256,status:'COMPLETE'});
       assert.equal((await scalar("SELECT to_regclass('sec_app.sec_filings') AS n")).n,null);
     });
     await t.test('duplicate bootstrap refused, no overwrite or implicit success',async()=>{
@@ -117,7 +120,7 @@ if(process.env.SEC_PROVISIONING_LOCAL==='1')test('F disposable PG18 bootstrap re
     });
     await t.test('intended application migration succeeds with bounded CREATE window, grants are exact',async()=>{
       await admin.query('GRANT CREATE ON DATABASE neondb TO investment_dashboard_migrator');
-      try{assert.equal((await executeProductionMigration(migrator,target,{writeApproved:true,restoreCapabilityReviewed:true,restorePointReviewed:true,forwardFixReviewed:true})).applied,1);}
+      try{assert.equal((await executeProductionMigration(migrator,target,{writeApproved:true,restoreCapabilityReviewed:true,restorePointReviewed:true,forwardFixReviewed:true})).applied,2);}
       finally{await admin.query('REVOKE CREATE ON DATABASE neondb FROM investment_dashboard_migrator');}
       for(const [table,allowed] of [['sec_filings',['SELECT','INSERT','UPDATE']],['sec_transactions',['SELECT','INSERT','DELETE']],['sec_ingestion_attempts',['SELECT','INSERT']]] as const)
         for(const priv of ['SELECT','INSERT','UPDATE','DELETE','TRUNCATE'])assert.equal((await admin.query('SELECT has_table_privilege($1,$2,$3) AS allowed',['investment_dashboard_runtime','sec_app.'+table,priv])).rows[0].allowed,(allowed as readonly string[]).includes(priv));

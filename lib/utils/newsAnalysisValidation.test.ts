@@ -20,7 +20,7 @@ test('initial panel renders closed and never fetches analysis',()=>{
 test('successful result separates market, inference and portfolio with safe links',()=>{
   assert.equal(isNewsAIResponse(result),true);
   const html=renderToStaticMarkup(createElement(NewsAIAnalysisContent,{result}));
-  for(const text of ['一般市場影響','我的投資組合影響','文中提及','AI 推論可能影響','非原文點名','AI 分析，非投資建議','AI 推論可能有誤','無直接關聯']) assert.ok(html.includes(text));
+  for(const text of ['一般市場影響','我的投資組合影響','股票直接提及','AI 推論可能影響','非原文點名','AI 分析，非投資建議','AI 推論可能有誤','無直接關聯']) assert.ok(html.includes(text));
   assert.match(html,/href="\/stock\/NVDA"/);assert.match(html,/href="\/people#jensen-huang"/);
   assert.match(html,/impact-uncertain/);assert.doesNotMatch(html,/class="(?:up|down)"/);
 });
@@ -120,6 +120,37 @@ test('429/503 request guards preserve safe unavailable UI and retry countdown wi
       assert.equal(isNewsAIResponse(unavailable),true);assert.equal(unavailable.status,'unavailable');assert.ok(unavailable.retryAt);
       const html=renderToStaticMarkup(createElement(NewsAIAnalysisContent,{result:unavailable,onRetry:()=>{}}));
       assert.match(html,/重試 AI 分析/);assert.match(html,/disabled/);assert.doesNotMatch(html,/private backend detail/);
+    }
+  } finally {globalThis.fetch=previous;}
+});
+
+test('503 ai_paused is validated and rendered without retry, quota or countdown',async()=>{
+  const previous=globalThis.fetch;
+  const paused:NewsAIAnalysis={...result,status:'unavailable',market:null,portfolio:null,
+    unavailableReason:'AI 分析目前暫停；原始新聞仍可正常閱讀。',errorCode:'ai_paused'};
+  try {
+    globalThis.fetch=async()=>Response.json(paused,{status:503});
+    const received=await requestAnalysis(result.newsId);
+    assert.deepEqual(received,paused);assert.equal(isNewsAIResponse(received),true);
+    // Even stale retry metadata must not activate the paused UI countdown.
+    const html=renderToStaticMarkup(createElement(NewsAIAnalysisContent,{
+      result:{...received,retryAt:'2099-01-01T00:00:00Z'},onRetry:()=>{},
+    }));
+    assert.match(html,/AI 分析目前暫停/);assert.match(html,/原始新聞仍可正常閱讀/);
+    assert.doesNotMatch(html,/重試 AI 分析|秒後重試|每日上限|重試會重新/);
+  } finally {globalThis.fetch=previous;}
+});
+
+test('503 malformed or mismatched pause payload retains generic retry behavior',async()=>{
+  const previous=globalThis.fetch;
+  try {
+    for(const payload of [{errorCode:'ai_paused'},
+      {...result,newsId:'rss-other',status:'unavailable',market:null,portfolio:null,unavailableReason:'not trusted',errorCode:'ai_paused'}]) {
+      globalThis.fetch=async()=>Response.json(payload,{status:503,headers:{'Retry-After':'30'}});
+      const received=await requestAnalysis(result.newsId);
+      assert.notEqual(received.errorCode,'ai_paused');assert.ok(received.retryAt);
+      const html=renderToStaticMarkup(createElement(NewsAIAnalysisContent,{result:received,onRetry:()=>{}}));
+      assert.match(html,/重試 AI 分析/);assert.doesNotMatch(html,/not trusted/);
     }
   } finally {globalThis.fetch=previous;}
 });

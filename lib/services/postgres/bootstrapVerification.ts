@@ -33,9 +33,13 @@ export async function inspectBootstrap(client:PoolClient,target:DatabaseTarget):
   const identity=(await client.query('SELECT singleton,environment,database_instance_id,created_at FROM sec_admin.database_identity')).rows;
   refuse(identity.length!==1||identity[0].singleton!==true||identity[0].environment!=='production'||identity[0].database_instance_id!==target.databaseInstanceId||!(identity[0].created_at instanceof Date),'IDENTITY_MISMATCH');
   const history=(await client.query('SELECT version,template_sha256,status,completed_at FROM sec_admin.bootstrap_history')).rows;
-  refuse(history.length!==1||history[0].version!==2||history[0].template_sha256!==manifest.actions[0].sha256||history[0].status!=='COMPLETE'||!(history[0].completed_at instanceof Date),'ARTIFACT_MISMATCH');
+  refuse(history.length!==1||history[0].version!==manifest.artifactVersion||history[0].template_sha256!==manifest.actions[0].sha256||history[0].status!=='COMPLETE'||!(history[0].completed_at instanceof Date),'ARTIFACT_MISMATCH');
   const memberships=(await client.query('SELECT count(*)::int AS n FROM pg_auth_members WHERE member=ANY($1::oid[])',[roles.map(r=>r.oid)])).rows[0];
   refuse(memberships.n!==0,'PRIVILEGE_MISMATCH');
+  // Only PostgreSQL's creator ADMIN baseline may remain; no temporary SET/INHERIT grant.
+  const creatorMemberships=(await client.query(`SELECT m.admin_option,m.inherit_option,m.set_option,pg_get_userbyid(m.member) AS member
+    FROM pg_auth_members m WHERE m.roleid=ANY($1::oid[])`,[roles.map(r=>r.oid)])).rows;
+  refuse(creatorMemberships.some(m=>m.member!==admin||!m.admin_option||m.inherit_option||m.set_option),'PRIVILEGE_MISMATCH');
   // ACLs include PUBLIC and indirect effective privileges; reject extra grantees or grant options.
   const acl=(await client.query(`
     SELECT 'database' AS kind,current_database() AS object,a.grantee::text,pg_get_userbyid(a.grantee) AS grantee_name,a.privilege_type,a.is_grantable
@@ -47,10 +51,16 @@ export async function inspectBootstrap(client:PoolClient,target:DatabaseTarget):
     WHERE n.nspname='sec_admin' AND c.relkind='r'`)).rows;
   for(const a of acl){
     if(a.grantee_name===admin||a.kind==='schema'&&a.object==='public'&&a.grantee_name==='pg_database_owner'||a.kind==='schema'&&a.object==='sec_app'&&a.grantee_name===migrator)continue;
+    // Exact pre-existing provider grants and temporary preflight CONNECT only.
+    const providerDatabase=a.kind==='database'&&a.grantee_name==='neon_superuser'&&['CONNECT','CREATE','TEMPORARY'].includes(a.privilege_type);
+    const preflightConnect=a.kind==='database'&&a.grantee_name==='sec_preflight_ro'&&a.privilege_type==='CONNECT';
+    const publicUsage=a.kind==='schema'&&a.object==='public'&&a.grantee==='0'&&a.privilege_type==='USAGE';
+    if((providerDatabase||preflightConnect||publicUsage)&&!a.is_grantable)continue;
     const actor=[runtime,migrator].includes(a.grantee_name);
     const permitted=actor&&(a.kind==='database'&&a.privilege_type==='CONNECT'||a.kind==='schema'&&a.object==='sec_admin'&&a.privilege_type==='USAGE'||a.kind==='schema'&&a.object==='sec_app'&&a.grantee_name===runtime&&a.privilege_type==='USAGE'||a.kind==='table'&&a.object==='database_identity'&&a.privilege_type==='SELECT');
     refuse(!permitted||a.is_grantable,'PRIVILEGE_MISMATCH');
   }
+  refuse(!acl.some(a=>a.kind==='schema'&&a.object==='public'&&a.grantee==='0'&&a.privilege_type==='USAGE'),'PRIVILEGE_MISMATCH');
   for(const role of [runtime,migrator]){
     const p=(await client.query("SELECT has_database_privilege($1,current_database(),'CONNECT') AS connect,has_database_privilege($1,current_database(),'CREATE') AS create_db,has_database_privilege($1,current_database(),'TEMP') AS temp_db,has_schema_privilege($1,'public','CREATE') AS public_create,has_schema_privilege($1,'sec_admin','USAGE') AS admin_usage,has_schema_privilege($1,'sec_admin','CREATE') AS admin_create,has_schema_privilege($1,'sec_app','USAGE') AS app_usage,has_schema_privilege($1,'sec_app','CREATE') AS app_create,has_table_privilege($1,'sec_admin.database_identity','SELECT') AS identity_select",[role])).rows[0];
     refuse(!p.connect||p.create_db||p.temp_db||p.public_create||!p.admin_usage||p.admin_create||!p.app_usage||p.app_create!==(role===migrator)||!p.identity_select,'PRIVILEGE_MISMATCH');

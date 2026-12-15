@@ -14,7 +14,7 @@ import { secContractInput as input,secContractEnvelope as envelope } from './tes
 import { form4Fixtures } from '../utils/fixtures/secForm4Xml';
 
 test('D formal manifest exact checksum and independent production artifact',async()=>{
-  const loaded=await loadProductionMigrations();assert.equal(loaded.entries.length,1);
+  const loaded=await loadProductionMigrations();assert.equal(loaded.entries.length,2);
   assert.equal(loaded.entries[0].productionApplicable,true);assert.equal(loaded.entries[0].minimumPostgresVersion,18);
   assert.equal(/Local\/test|rehearsal/i.test(loaded.migrations[0].sql),false);
 });
@@ -28,7 +28,7 @@ test('D exact byte checksum refuses modified artifact',async()=>{
 test('D production entry has no caller-supplied SQL or directory scan',async()=>{
   const entry=await readFile(new URL('./postgres/productionMigration.ts',import.meta.url),'utf8');
   assert.match(entry,/loadProductionMigrations\(\)/);assert.doesNotMatch(entry,/readdir|process\.argv|readFile/);
-  const {entries}=await loadProductionMigrations();assert.deepEqual(entries.map(e=>e.filename),['001_sec_ingestion.sql']);
+  const {entries}=await loadProductionMigrations();assert.deepEqual(entries.map(e=>e.filename),['001_sec_ingestion.sql','002_sec_raw_retention.sql']);
 });
 test('D CLI read-only and write commands are separate, no dangerous flags',async()=>{
   const pre=await readFile(new URL('../../scripts/sec-production-preflight.ts',import.meta.url),'utf8');assert.equal(/executeProductionMigration|runSecMigrations/.test(pre),false);
@@ -64,8 +64,8 @@ if(process.env.SEC_PRODUCTION_LOCAL==='1'||process.env.SEC_PROVISIONING_LOCAL===
     });
     const approval={writeApproved:true,restoreCapabilityReviewed:true,restorePointReviewed:true,forwardFixReviewed:true};
     await t.test('restore/write prerequisites required',async()=>{await assert.rejects(executeProductionMigration(m,target,{...approval,restorePointReviewed:false}));});
-    await t.test('formal execution entry and repeat idempotency',async()=>{await admin.query('GRANT CREATE ON DATABASE neondb TO investment_dashboard_migrator');try{assert.deepEqual(await executeProductionMigration(m,target,approval),{version:1,applied:1});assert.deepEqual(await executeProductionMigration(m,target,approval),{version:1,applied:0});}finally{await admin.query('REVOKE CREATE ON DATABASE neondb FROM investment_dashboard_migrator');}});
-    await t.test('post-migration provenance/history ownership and runtime ingestion',async()=>{const result=await productionPreflight(admin,target);assert.equal(result.migrationHistory.length,1);const service=createSecIngestionService(new PostgresSecIngestionRepository(r,'sec_app'),{fetchResolvedForm4Document:async x=>envelope(form4Fixtures.purchase,x)});assert.equal((await service.ingestForm4Filing(input)).status,'CREATED');});
-    await t.test('changed executed SQL refuses and rollback has no false success',async()=>{const {migrations}=await loadProductionMigrations();await assert.rejects(runSecMigrations(m,target,'sec_app',[{...migrations[0],sql:migrations[0].sql+' '}],'direct'));await assert.rejects(runSecMigrations(m,target,'sec_app',[...migrations,{version:2,name:'failure',sql:'CREATE TABLE partial_probe(id int); INSERT INTO absent_probe VALUES(1);'}],'direct'));assert.equal((await m.query("SELECT to_regclass('sec_app.partial_probe') AS object")).rows[0].object,null);});
+    await t.test('formal execution entry and repeat idempotency without database CREATE',async()=>{assert.equal((await m.query("SELECT has_database_privilege(current_user,current_database(),'CREATE') AS allowed")).rows[0].allowed,false);assert.deepEqual(await executeProductionMigration(m,target,approval),{version:2,applied:2});assert.deepEqual(await executeProductionMigration(m,target,approval),{version:2,applied:0});});
+    await t.test('post-migration provenance/history ownership and runtime ingestion',async()=>{const result=await productionPreflight(admin,target);assert.equal(result.migrationHistory.length,2);const service=createSecIngestionService(new PostgresSecIngestionRepository(r,'sec_app'),{fetchResolvedForm4Document:async x=>envelope(form4Fixtures.purchase,x)});assert.equal((await service.ingestForm4Filing(input)).status,'CREATED');});
+    await t.test('changed executed SQL refuses and rollback has no false success',async()=>{const {migrations}=await loadProductionMigrations();await assert.rejects(runSecMigrations(m,target,'sec_app',[{...migrations[0],sql:migrations[0].sql+' '},migrations[1]],'direct'));await assert.rejects(runSecMigrations(m,target,'sec_app',[...migrations,{version:3,name:'failure',sql:'CREATE TABLE partial_probe(id int); INSERT INTO absent_probe VALUES(1);'}],'direct'));assert.equal((await m.query("SELECT to_regclass('sec_app.partial_probe') AS object")).rows[0].object,null);});
   }finally{await Promise.all(pools.map(p=>p.end()));if(created)docker(['rm','-f',name]);}
 });

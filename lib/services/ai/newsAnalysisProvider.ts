@@ -9,6 +9,7 @@ import { supportedSecurityImpacts } from '../../utils/newsImpactEvidence';
 import { newsSecurityContext, supplyChainLinks } from '../../data/newsSecurityContext';
 import { newsInputNotice, selectNewsAnalysisInput } from '../../utils/newsAnalysisInput';
 import { constrainClaimBasis } from '../../utils/newsClaimBasis';
+import { captureNewsProviderProvenance, type NewsAnalysisWithProvenance, type NewsProviderProvenance } from '../../utils/newsProviderProvenance';
 
 export const DEFAULT_NEWS_AI_MODEL = 'gpt-4.1-mini';
 export const getNewsAIModel = () => process.env.NEWS_AI_MODEL?.trim() || DEFAULT_NEWS_AI_MODEL;
@@ -57,10 +58,10 @@ function candidatesSchema(values: string[]) {
   return values.length ? {type:'array',items:{type:'string',enum:unique(values)},maxItems:unique(values).length}
     : {type:'array',items:{type:'string'},maxItems:0};
 }
-export function createNewsAnalysisProvider(options: {fetcher?:typeof fetch; apiKey?:()=>string|undefined; model?:()=>string; timeoutMs?:number} = {}) {
+type NewsAnalysisProviderOptions = {fetcher?:typeof fetch; apiKey?:()=>string|undefined; model?:()=>string; timeoutMs?:number};
+function createNewsAnalysisExecution(options:NewsAnalysisProviderOptions) {
   const fetcher=options.fetcher ?? fetch;
-  return {
-    async analyzeNews(item: NewsItem, candidatePersons: CandidatePerson[], allTrackedSymbols: string[], modelVersion=(options.model ?? getNewsAIModel)()): Promise<MarketImpactAnalysis> {
+  return async function execute(item:NewsItem,candidatePersons:CandidatePerson[],allTrackedSymbols:string[],modelVersion:string,capture:boolean):Promise<NewsAnalysisWithProvenance> {
       const apiKey=(options.apiKey ?? (()=>process.env.OPENAI_API_KEY))()?.trim();
       if (!apiKey) throw new NewsAnalysisError('configuration','AI 服務尚未設定，請檢查伺服器設定',undefined,[],900);
       const persons=candidatePersons.filter(p=>(item.relatedPersonIds ?? []).includes(p.id)).map(({id,name,title,organization})=>({id,name,title,organization}));
@@ -74,10 +75,8 @@ export function createNewsAnalysisProvider(options: {fetcher?:typeof fetch; apiK
         conclusion:{type:'string',minLength:1,maxLength:60},reasoning:{type:'string',minLength:1,maxLength:150},
       };
       try {
-        const response=await fetcher('https://api.openai.com/v1/chat/completions',{
-          method:'POST',headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json'},cache:'no-store',
-          signal:AbortSignal.timeout(options.timeoutMs ?? 30000),
-          body:JSON.stringify({model:modelVersion,max_completion_tokens:5000,
+        const signal=AbortSignal.timeout(options.timeoutMs ?? 30000);
+        const requestBody=JSON.stringify({model:modelVersion,max_completion_tokens:5000,
             messages:[{role:'system',content:SYSTEM_PROMPT},{role:'user',content:JSON.stringify({
               title:item.title.slice(0,500),summary:item.summary.slice(0,400),source:item.source,publishedAt:item.publishedAt,
               informationScope:newsInputNotice(selectNewsAnalysisInput(item)?.basis),
@@ -86,7 +85,11 @@ export function createNewsAnalysisProvider(options: {fetcher?:typeof fetch; apiK
               potentialSupplyChainLinks:supplyChainLinks,
             })}],
             response_format:{type:'json_schema',json_schema:{name:'news_market_impact',strict:true,schema:{type:'object',properties,required:Object.keys(properties),additionalProperties:false}}},
-          }),
+          });
+        const response=await fetcher('https://api.openai.com/v1/chat/completions',{
+          method:'POST',headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json'},cache:'no-store',
+          signal,
+          body:requestBody,
         });
         if (!response.ok) throw providerHttpError(response.status,response.headers.get('retry-after'));
         const body=await response.json();
@@ -100,8 +103,30 @@ export function createNewsAnalysisProvider(options: {fetcher?:typeof fetch; apiK
           throw new NewsAnalysisError(policyFields.length?'output_guard':'validation',policyFields.length?'AI 回應未通過交易建議安全檢查，請重試分析':'AI 回應未通過資料驗證，請重試分析',response.status,
             policyFields.length?policyFields:fields.length?fields:['impactChain/securityImpacts']);
         }
-        return constrainMarketImpact(parsed,{...item,relatedPersonIds:persons.map(p=>p.id)},allTrackedSymbols);
+        const analysis=constrainMarketImpact(parsed,{...item,relatedPersonIds:persons.map(p=>p.id)},allTrackedSymbols);
+        let provenance:NewsProviderProvenance={status:'unavailable',reason:'capture_failed'};
+        if(capture) {
+          // Capture is secondary: it cannot reclassify successful analysis or retry fetch.
+          try {provenance=await captureNewsProviderProvenance(requestBody,analysis);} catch { /* Keep unavailable. */ }
+        }
+        return {analysis,provenance};
       } catch(error) { throw classifyAnalysisError(error); }
+  };
+}
+export function createNewsAnalysisProvider(options:NewsAnalysisProviderOptions = {}) {
+  const execute=createNewsAnalysisExecution(options);
+  return {
+    async analyzeNews(item:NewsItem,candidatePersons:CandidatePerson[],allTrackedSymbols:string[],modelVersion=(options.model ?? getNewsAIModel)()):Promise<MarketImpactAnalysis> {
+      return (await execute(item,candidatePersons,allTrackedSymbols,modelVersion,false)).analysis;
+    },
+  };
+}
+/** Separate opt-in factory: the original provider's structural type remains unchanged. */
+export function createNewsAnalysisProviderWithProvenance(options:NewsAnalysisProviderOptions = {}) {
+  const execute=createNewsAnalysisExecution(options);
+  return {
+    async analyzeNewsWithProvenance(item:NewsItem,candidatePersons:CandidatePerson[],allTrackedSymbols:string[],modelVersion=(options.model ?? getNewsAIModel)()):Promise<NewsAnalysisWithProvenance> {
+      return execute(item,candidatePersons,allTrackedSymbols,modelVersion,true);
     },
   };
 }

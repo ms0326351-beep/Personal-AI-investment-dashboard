@@ -5,7 +5,7 @@ export function identifierKey(identity: Pick<FilingIdentity, 'identifier'>): str
   if (!identifier) return null;
   const value = identifier.value.trim().toUpperCase();
   switch (identifier.namespace) {
-    case 'cik': return /^\d{1,10}$/.test(value) ? `cik:${value.padStart(10, '0')}` : null;
+    case 'cik': return /^\d{1,10}$/.test(value) && /[1-9]/.test(value) ? `cik:${value.padStart(10, '0')}` : null;
     case 'cusip': return /^[A-Z0-9*@#]{9}$/.test(value) ? `cusip:${value}` : null;
     case 'lei': return /^[A-Z0-9]{20}$/.test(value) ? `lei:${value}` : null;
     case 'isin': return /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(value) ? `isin:${value}` : null;

@@ -19,7 +19,7 @@ function store():AnalysisBlobStore {
 }
 const setup=(provider:ReturnType<typeof createNewsAnalysisProvider>={async analyzeNews(){return market}},extra:Parameters<typeof createNewsAnalysisService>[0]={})=>{
   const blobs=store();const cache=createNewsAnalysisCache(()=>blobs);
-  return createNewsAnalysisService({cache,provider,model:()=> 'test-model',...extra});
+  return createNewsAnalysisService({cache,provider,model:()=> 'test-model',dailyLimit:()=>50,...extra});
 };
 test('repeat and concurrent calls share one provider invocation; portfolio stays per caller',async()=>{
   let calls=0;const service=setup({async analyzeNews(){calls++;await Promise.resolve();return market}});
@@ -102,12 +102,58 @@ test('daily limit environment defaults, overrides and invalid values fail closed
   const old=process.env.NEWS_AI_DAILY_LIMIT;
   const warning=t.mock.method(console,'warn',()=>{});
   try{
-    for(const [raw,expected] of [['',50],['1',1],['0',0],['invalid',0],['-1',0],['1.5',0],['9007199254740992',0]] as const){process.env.NEWS_AI_DAILY_LIMIT=raw;assert.equal(getNewsAIDailyLimit(),expected);}
+    delete process.env.NEWS_AI_DAILY_LIMIT;
+    assert.equal(getNewsAIDailyLimit(),0);
+    for(const [raw,expected] of [['',0],['   ',0],['1',1],['0',0],['invalid',0],['-1',0],['1.5',0],['9007199254740992',0]] as const){process.env.NEWS_AI_DAILY_LIMIT=raw;assert.equal(getNewsAIDailyLimit(),expected);}
     assert.equal(warning.mock.callCount(),1);
     assert.match(String(warning.mock.calls[0].arguments[0]),/Invalid NEWS_AI_DAILY_LIMIT/);
     assert.doesNotMatch(String(warning.mock.calls[0].arguments[0]),/invalid|-1|1\.5|9007199254740992/);
   }
   finally{if(old===undefined)delete process.env.NEWS_AI_DAILY_LIMIT;else process.env.NEWS_AI_DAILY_LIMIT=old;}
+});
+
+test('paused service skips every cache method, model resolution and provider even on retry',async()=>{
+  let cacheCalls=0,modelCalls=0,providerCalls=0;
+  const cache=createNewsAnalysisCache(()=>store());
+  const forbidden=Object.fromEntries(Object.keys(cache).map(key=>[key,async()=>{cacheCalls++;throw Error('must not use cache');}])) as unknown as typeof cache;
+  const service=setup({async analyzeNews(){providerCalls++;return market;}},{
+    cache:forbidden,dailyLimit:()=>0,model:()=>{modelCalls++;return 'test-model';},
+  });
+  for(const retry of [false,true]) {
+    const response=await service.getOrCreateAnalysis(item,[],[],retry);
+    assert.equal(response.status,'unavailable');assert.equal(response.errorCode,'ai_paused');
+    assert.equal(response.market,null);assert.equal(response.portfolio,null);assert.equal(response.retryAt,undefined);
+  }
+  assert.equal(cacheCalls,0);assert.equal(modelCalls,0);assert.equal(providerCalls,0);
+});
+
+test('pause takes precedence over cached success without another cache read or provider call',async()=>{
+  let limit=1,reads=0,calls=0;
+  const cache=createNewsAnalysisCache(()=>store());
+  const tracked={...cache,async getCachedAnalysis(key:string){reads++;return cache.getCachedAnalysis(key);}};
+  const service=setup({async analyzeNews(){calls++;return market;}},{cache:tracked,dailyLimit:()=>limit});
+  assert.equal((await service.getOrCreateAnalysis(item,[],[])).status,'ok');
+  const previousReads=reads;limit=0;
+  assert.equal((await service.getOrCreateAnalysis(item,[],[],true)).errorCode,'ai_paused');
+  assert.equal(reads,previousReads);assert.equal(calls,1);
+});
+
+test('paused caller does not join an already running analysis for the same news',async()=>{
+  let limit=1,calls=0;
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const service=setup({async analyzeNews(){calls++;await gate;return market;}},{dailyLimit:()=>limit});
+  const active=service.getOrCreateAnalysis(item,[],[]);
+  try {
+    for(let i=0;i<100&&calls===0;i++)await new Promise<void>(resolve=>setImmediate(resolve));
+    assert.equal(calls,1);limit=0;
+    // Release only after asserting the paused caller completes without joining active.
+    const paused=await Promise.race([
+      service.getOrCreateAnalysis(item,[],[],true),
+      new Promise<never>((_,reject)=>setImmediate(()=>reject(Error('paused caller joined inFlight')))),
+    ]);
+    assert.equal(paused.errorCode,'ai_paused');assert.equal(calls,1);
+  } finally {release();await active;}
 });
 
 test('deep missing fields and invalid JSON become cached unavailable, preserving news input',async()=>{

@@ -17,6 +17,12 @@ export async function requestAnalysis(newsId:string,retry=false):Promise<NewsAIA
   const request=(async():Promise<NewsAIAnalysis>=>{
     const response=await fetch(`/api/news/${encodeURIComponent(newsId)}/analysis`,{method:'POST',headers:{'X-News-Analysis-Request':'1',...(retry?{'X-News-Analysis-Retry':'1'}:{})},signal:AbortSignal.timeout(45000)});
     if(!response.ok) {
+      if(response.status===503) {
+        try {
+          const paused:unknown=await response.json();
+          if(isNewsAIResponse(paused) && paused.newsId===newsId && paused.status==='unavailable' && paused.errorCode==='ai_paused') return paused;
+        } catch { /* Preserve the generic 503 fallback. */ }
+      }
       if(![403,413,429,503].includes(response.status)) throw new Error('Analysis request failed');
       const retryAfter=Number(response.headers.get('Retry-After'));
       return {newsId,status:'unavailable',schemaVersion:'v2',modelVersion:'server-managed',market:null,portfolio:null,disclaimer:'AI 分析，非投資建議',analyzedAt:new Date().toISOString(),
@@ -32,7 +38,7 @@ export async function requestAnalysis(newsId:string,retry=false):Promise<NewsAIA
   try {return await request} finally {pending.delete(newsId)}
 }
 function SymbolTags({symbols,inferred=false}:{symbols:string[];inferred?:boolean}) {
-  return <div className={`news-ai-tags ${inferred?'news-ai-inferred':''}`}>{symbols.map(s=><Link key={s} href={`/stock/${encodeURIComponent(s)}`}>{inferred?'推論：':''}{s}</Link>)}</div>;
+  return <div className={`news-ai-tags ${inferred?'news-ai-inferred':''}`}>{symbols.map(s=><Link key={s} href={`/stock/${encodeURIComponent(s)}`}>{inferred?'AI 推論：':''}{s}</Link>)}</div>;
 }
 export function NewsAIAnalysisPanel({newsId}:{newsId:string}) {
   const started=useRef(false);
@@ -59,8 +65,9 @@ export function NewsAIAnalysisPanel({newsId}:{newsId:string}) {
 }
 
 export function NewsAIAnalysisContent({result,loading=false,failed=false,onRetry,intelligence}:{result:NewsAIAnalysis|null;loading?:boolean;failed?:boolean;onRetry?:()=>void;intelligence?:ReactNode}) {
+  const paused=result?.status==='unavailable' && result.errorCode==='ai_paused';
   const [clock,setClock]=useState(()=>Date.now());
-  const retryAt=Date.parse(result?.retryAt ?? '');
+  const retryAt=paused?NaN:Date.parse(result?.retryAt ?? '');
   const remaining=Number.isFinite(retryAt)?Math.max(0,Math.ceil((retryAt-clock)/1000)):0;
   useEffect(()=>{
     if(!Number.isFinite(retryAt)) return;
@@ -73,9 +80,10 @@ export function NewsAIAnalysisContent({result,loading=false,failed=false,onRetry
   return <div className="news-ai-content" aria-live="polite" aria-busy={loading}>
       <p className="news-ai-notice">AI 分析，非投資建議</p>
       {loading && <p role="status">分析中…</p>}
-      {(failed || result?.status==='unavailable') && <p role="status">暫時無法分析：{failed?'連線失敗或等待逾時，請稍後按「重試」。原始新聞仍可閱讀。':result?.unavailableReason}</p>}
-      {(failed || result?.status==='unavailable') && onRetry && <button type="button" className="text-link" disabled={loading || remaining>0} onClick={onRetry}>重試 AI 分析</button>}
-      {result?.status==='unavailable' && <p className="news-ai-notice">{remaining>0?`請於 ${remaining} 秒後重試。`:'重試會重新嘗試分析；成功結果仍使用快取。'}每日上限仍適用。{result.errorCode && `（${result.errorCode}）`}</p>}
+      {paused && <p role="status">AI 分析目前暫停；原始新聞仍可正常閱讀。</p>}
+      {!paused && (failed || result?.status==='unavailable') && <p role="status">暫時無法分析：{failed?'連線失敗或等待逾時，請稍後按「重試」。原始新聞仍可閱讀。':result?.unavailableReason}</p>}
+      {!paused && (failed || result?.status==='unavailable') && onRetry && <button type="button" className="text-link" disabled={loading || remaining>0} onClick={onRetry}>重試 AI 分析</button>}
+      {!paused && result?.status==='unavailable' && <p className="news-ai-notice">{remaining>0?`請於 ${remaining} 秒後重試。`:'重試會重新嘗試分析；成功結果仍使用快取。'}每日上限仍適用。{result.errorCode && `（${result.errorCode}）`}</p>}
       {market && <>
         <p className="news-ai-notice" role="note">{newsInputNotice(result?.inputBasis)}</p>
         <InvestmentSummary market={market} portfolio={portfolio}/>
@@ -87,14 +95,15 @@ export function NewsAIAnalysisContent({result,loading=false,failed=false,onRetry
         <DeepEventSummary market={market}/>
         <section className="news-ai-card" aria-label="一般市場影響">
           <h4>一般市場影響</h4>
-          {!!market.explicitlyMentionedSymbols.length && <div><p>文中提及（依標題／摘要）</p><SymbolTags symbols={market.explicitlyMentionedSymbols}/></div>}
+          <p className="news-ai-notice">以下關聯依已取得的新聞內容與 AI 分析呈現，缺乏逐項來源證據時均待核對。新聞提及不代表人物發言或已核對的公司公告。</p>
+          {!!market.explicitlyMentionedSymbols.length && <div><p>股票直接提及（依標題／摘要，待核對）</p><SymbolTags symbols={market.explicitlyMentionedSymbols}/><p className="news-ai-notice">直接提及不代表股價確定受影響。</p></div>}
           {!!market.inferredSymbols.length && <div><p>AI 推論可能影響（非原文點名）</p><SymbolTags symbols={market.inferredSymbols} inferred/></div>}
-          {!!market.relatedPersonIds.length && <div><p>相關人物</p><div className="news-ai-tags">{market.relatedPersonIds.map(id=>{
+          {!!market.relatedPersonIds.length && <div><p>候選人物關聯（待核對）</p><div className="news-ai-tags">{market.relatedPersonIds.map(id=>{
             const person=peopleRegistry.find(p=>p.id===id);
-            return person?<Link href={`/people#${id}`} key={id}>{person.name}</Link>:null;
+            return person?<Link href={`/people#${id}`} key={id}>{person.name}（候選／待核對）</Link>:null;
           })}</div></div>}
-          {!!market.relatedTopics.length && <p>相關主題／產業：{market.relatedTopics.join('、')}</p>}
-          <p>影響傳導與依據：{market.reasoning}</p>
+          {!!market.relatedTopics.length && <div><p>相關產業／技術主題（待核對）：{market.relatedTopics.join('、')}</p><p className="news-ai-notice">若相關需求、採用或供應條件成立，才可能形成產業與未來技術影響；主題關聯不代表趨勢已實現。</p></div>}
+          <p>影響傳導推論與依據（待核對）：{market.reasoning}</p>
         </section>
         <DeepImpactChain market={market} holdings={portfolio?.holdingImpacts ?? []}/>
         <DeepScenarios market={market}/>

@@ -30,14 +30,14 @@ new operational record, with explicit authorization and old record retained.
 
 ## Artifact and action order
 
-`bootstrap.manifest.v1.json` pins bootstrap v2 UTF-8 LF template bytes by SHA-256;
-`PRODUCTION_BOOTSTRAP_V2.sql` is its sole ordered action. Loader uses fixed paths.
+`bootstrap.manifest.v1.json` pins bootstrap v4 UTF-8 LF template bytes by SHA-256;
+`PRODUCTION_BOOTSTRAP_V4.sql` is its sole ordered action. Loader uses fixed paths.
 V1 remains a historical rehearsal artifact, not the recommended first-write entry.
 The application `manifest.v1.json` remains separate and unchanged.
 
 Bootstrap: BEGIN; bounded local timeouts; advisory transaction lock; database/PG18
 guard; admin sec_admin schema + identity table; saved UUID INSERT; distinct restricted
-LOGIN roles; revoke PUBLIC database/schema privileges; grant CONNECT; migrator-owned
+LOGIN roles; revoke PUBLIC database privileges and public schema CREATE; grant CONNECT; migrator-owned
 sec_app; schema USAGE and identity SELECT; per-migrator default PUBLIC revocations;
 admin bootstrap_history + version/template checksum/COMPLETE INSERT; COMMIT.
 All these actions, including role creation, are transactional in PG18. No application
@@ -58,8 +58,8 @@ require filings SELECT/INSERT/UPDATE; transactions SELECT/INSERT/DELETE (replace
 of failed-record children); attempts SELECT/INSERT. No filings/audit DELETE,
 TRUNCATE, schema CREATE, role administration or migration history DML. No sequence
 grants: GENERATED ALWAYS audit identity works under INSERT. No runtime custom
-function EXECUTE granted. Public database CREATE/TEMP and public schema rights are
-revoked. Future privileged functions must be individually reviewed.
+function EXECUTE granted. Public database CONNECT/CREATE/TEMP and public schema CREATE are
+revoked; existing PUBLIC public-schema USAGE is preserved for provider compatibility. Future privileged functions must be individually reviewed.
 
 Default privileges apply globally to objects CREATED BY the dedicated migrator:
 revoke PUBLIC table/sequence rights and function EXECUTE. No default blanket runtime
@@ -87,10 +87,10 @@ Template checksum protects immutable source, not secret-substituted bytes; never
 store password-bearing rendered SQL or its operational dump in Git/history.
 
 Readiness approval is NOT WRITE approval. Before first bootstrap, separately
-approve exact target, v2 artifact/checksum, UUID procedure, privileges and recovery.
+approve exact target, v4 artifact/checksum, UUID procedure, privileges and recovery.
 Migration is a later separate approval: use dedicated migrator Direct credential,
-manifest-only SQL, all four existing migration gates, bounded temporary database
-CREATE grant revoked on every outcome, followed by READ ONLY verification. No
+manifest-only SQL, all four existing migration gates, no temporary database
+CREATE grant when bootstrap-created sec_app already exists, followed by READ ONLY verification. No
 startup bootstrap/migration and no application runtime wiring is authorized.
 
 ## Production restore gates — NOT VERIFIED
@@ -119,3 +119,43 @@ WRITE approval remain required. First live ingestion additionally requires persi
 immutable RawXmlStore/retention. Production runtime permissions/TLS/pool sizing and
 actual network acknowledgement-loss remain unverified. Historical pooled hang:
 NOT REPRODUCED, root cause UNKNOWN. No Neon/Netlify changes in H-F.
+
+## Historical local ACL compatibility revision (V3; not Production authorized)
+
+V2 is retained unchanged as historical evidence. V3 was the prior candidate; the current manifest selects the V4 successor below.
+V3 preserves existing PUBLIC public-schema USAGE and revokes only CREATE there;
+it does not add table/function/sequence or managed-role grants. Database PUBLIC
+revokes remain unchanged. Exact observed neon_superuser database CONNECT/CREATE/TEMPORARY
+and sec_preflight_ro database CONNECT are accepted without grant options by the verifier.
+Missing PUBLIC public-schema USAGE is refused, never automatically granted.
+The preflight role retains direct CONNECT, loses PUBLIC-derived TEMP, and receives no
+new identity/history read grants. Bootstrap verification still uses the admin identity.
+This changes the accepted artifact and needs fresh operator acceptance and independent
+version-bound WRITE approval; historical approvals are invalid. Production has not been contacted.
+
+## V4 successor — explicit temporary SET lifecycle (local only)
+
+V2 and V3 SQL bytes remain unchanged. V4 is a new artifact/checksum and needs
+independent operator acceptance and WRITE approval. No Production setting changes.
+The operator connects as itself (current_user=session_user). PostgreSQL 18 gives
+a non-superuser creator ADMIN-only membership in created roles; that alone is
+not schema-owner or default-privilege authority. V4 explicitly grants the operator
+SET TRUE, INHERIT FALSE on the migrator, without adding ADMIN TRUE. It creates
+sec_app AUTHORIZATION migrator, then SET LOCAL ROLE migrator for sec_app ACLs and
+ALTER DEFAULT PRIVILEGES FOR ROLE migrator. SET LOCAL ROLE NONE returns to the
+operator for admin-owned identity grants. REVOKE removes the operator-granted
+membership before history/COMMIT. Runtime receives no temporary SET/INHERIT grant.
+Only PostgreSQL creator ADMIN-only memberships may remain; the verifier rejects
+leftover SET/INHERIT, extra members or non-ADMIN creator rows. The operator retains
+role-administration capability already provided by creator ADMIN, not automatic
+application-object ownership. Future migrations connect directly as migrator and
+need no operator membership. Future ownership maintenance requires separately
+approved temporary SET membership and cleanup, not ambient privilege escalation.
+The raw writer remains independent; no new application table/function/sequence grants.
+
+Run `node scripts/test-sec-bootstrap-operator.mjs` locally with Docker PG18 available.
+The harness uses a local superuser only to provision the empty fixture/operator,
+closes that pool, then connects directly as non-superuser neondb_owner for all
+bootstrap, verification, failure injection and retry operations. Empty
+createrole_self_grant is asserted and unchanged. Dedicated migration connections
+are also non-superuser. Local trust auth is not proof of Neon TLS/password behavior.

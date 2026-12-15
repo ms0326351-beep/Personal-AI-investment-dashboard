@@ -9,8 +9,8 @@ import { mockMarketDataService } from './marketDataService';
 
 const companies = [
   ['2454', '聯發科', 'MediaTek'],
-  ['2308', '台達電', 'Delta'],
-  ['3711', '日月光投控', 'ASE'],
+  ['2308', '台達電', 'Delta Electronics'],
+  ['3711', '日月光投控', 'ASE Technology', 'ASE Holding', '日月光', 'ASE Technology Holding'],
   ['1303', '南亞', 'Nan Ya Plastics'],
   ['2383', '台光電', 'Elite Material'],
   ['2891', '中信金', 'CTBC'],
@@ -35,11 +35,23 @@ test('new Taiwan stocks persist in both personal holdings and watchlist', () => 
 });
 
 test('news headlines identify each Taiwan stock by Chinese name, English alias or ticker', () => {
-  for (const [symbol, name, english] of companies) {
+  for (const [symbol, name, ...aliases] of companies) {
     assert.equal(newsSecurityContext[symbol].name, name);
-    for (const alias of [name, english, symbol]) {
+    const chinese = symbol === '1303' ? '南亞塑膠' : name;
+    for (const alias of [chinese, ...aliases, symbol]) {
       assert.deepEqual(matchAliasesInText(`${alias}公布季度營收`, symbolAliases), [symbol], alias);
     }
+  }
+});
+
+test('ambiguous news terms do not match unrelated Taiwan stocks', () => {
+  for (const [headline, symbol] of [
+    ['東南亞市場需求回溫', '1303'],
+    ['南亞科', '1303'],
+    ['Delta Air Lines raises guidance', '2308'],
+    ['ASE certification exam', '3711'],
+  ]) {
+    assert.ok(!matchAliasesInText(headline, symbolAliases).includes(symbol), headline);
   }
 });
 

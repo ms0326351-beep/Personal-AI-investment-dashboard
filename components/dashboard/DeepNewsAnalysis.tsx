@@ -55,7 +55,7 @@ export function DeepImpactChain({market,holdings}:{market:MarketImpactAnalysis;h
       <p>關聯不代表價格必然變動。</p>
     </li></ol>:<p className="news-ai-secondary">此份分析沒有結構化傳導路徑。{market.reasoning}</p>}
     {!!holdings.length && <div className="news-ai-holding-paths">{holdings.map(h=><section key={h.symbol}>
-      <h5><Link href={`/stock/${encodeURIComponent(h.symbol)}`}>{h.symbol} {h.name}</Link> · {h.relationship==='direct'?'直接':'間接'}關聯</h5>
+      <h5><Link prefetch={false} href={`/stock/${encodeURIComponent(h.symbol)}`}>{h.symbol} {h.name}</Link> · {h.relationship==='direct'?'直接':'間接'}關聯</h5>
       <div className="news-ai-metrics"><span>可能方向：{directions[h.impactDirection]}</span><span>影響程度：{levels[h.impactLevel]}</span></div>
       <p>{h.reason}</p><TransmissionPath steps={h.transmissionPath}/>
       <p className="news-ai-secondary">信心：{levels[h.confidence]} · 期間：{horizonLabels[h.timeHorizon]} · 傳導為 AI 推論</p>
@@ -70,7 +70,7 @@ export function PortfolioOverview({portfolio}:{portfolio:PortfolioImpactAnalysis
   const visible=holdings.slice(0,2);
   return <section className="news-ai-card news-ai-portfolio" aria-label="我的投資組合影響"><h4>我的投資組合影響</h4>
     {visible.length?<div className="news-ai-holdings">{visible.map(h=><article className="news-ai-holding" key={h.symbol}>
-      <h5><Link href={`/stock/${encodeURIComponent(h.symbol)}`}>{h.symbol} {h.name}</Link></h5>
+      <h5><Link prefetch={false} href={`/stock/${encodeURIComponent(h.symbol)}`}>{h.symbol} {h.name}</Link></h5>
       <div className="news-ai-metrics"><span>{h.relationship==='direct'?'直接關聯':'間接關聯（推論）'}</span><span>{directions[h.impactDirection]}</span><span>影響程度：{levels[h.impactLevel]}</span></div>
       <p className="news-ai-brief-reason"><strong>原因：</strong>{h.reason}</p><TransmissionPath steps={h.transmissionPath}/>
     </article>)}</div>:<>

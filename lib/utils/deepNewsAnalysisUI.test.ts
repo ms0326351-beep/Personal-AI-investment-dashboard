@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { NewsAIAnalysisContent, NewsAIAnalysisPanel } from '../../components/dashboard/NewsAIAnalysisPanel';
-import { deepFixture, indirectFixture } from './deepNewsAnalysis.fixture';
+import { NewsAIAnalysisContent, NewsAIAnalysisPanel, requestPersonalAnalysis } from '../../components/dashboard/NewsAIAnalysisPanel';
+import { deepFixture, directFixture, indirectFixture } from './deepNewsAnalysis.fixture';
+import { PERSONAL_INVESTMENT_KEY } from '../services/personalInvestmentRepository';
 import { isNewsAIResponse } from './newsAnalysisValidation';
 import type { NewsAIAnalysis } from '../types/newsAnalysis';
 
@@ -11,6 +12,51 @@ const result:NewsAIAnalysis={newsId:'rss-deep-ui',status:'ok',schemaVersion:'v2'
   market:{...deepFixture,securityImpacts:[indirectFixture],explicitlyMentionedSymbols:['NVDA'],inferredSymbols:['2330'],relatedPersonIds:[],relatedTopics:['AI'],eventType:'product',impactDirection:'uncertain',impactLevel:'medium',conclusion:'需觀察需求。',reasoning:'需求可能傳導至製造環節。'},
   portfolio:{portfolioRelevance:'indirect',affectedHoldings:[{id:'demo',symbol:'2330',shares:1,avgCost:10,buyDate:'2026-01-01'}],portfolioConclusion:'具體供應鏈推論。',holdingImpacts:[{...indirectFixture,name:'台積電'}]},
 };
+const localHolding={id:'private-position',symbol:'NVDA',shares:12345,avgCost:678.91,buyDate:'2026-01-01'};
+const localStore=(holdings=[localHolding],watchlist:string[]=[])=>()=>({
+  getItem(key:string){
+    assert.equal(key,PERSONAL_INVESTMENT_KEY);
+    return JSON.stringify({version:1,revision:1,holdings,watchlist});
+  },
+  setItem(){throw Error('analysis must not change storage');},
+});
+const serverAnalysis={...result,market:{...result.market!,securityImpacts:[directFixture,indirectFixture]}};
+
+test('personal analysis replaces the server demo with NVDA and sends only the news request',async t=>{
+  const network=t.mock.method(globalThis,'fetch',async()=>Response.json(serverAnalysis));
+  const panel=await requestPersonalAnalysis(result.newsId,false,localStore([localHolding],['MSFT']));
+  const html=renderToStaticMarkup(createElement(NewsAIAnalysisContent,panel));
+  assert.deepEqual(panel.result?.portfolio?.affectedHoldings,[localHolding]);
+  assert.match(html,/NVDA NVIDIA/);
+  assert.doesNotMatch(html,/2330 台積電|具體供應鏈推論|曝險路徑/);
+  assert.equal(network.mock.callCount(),1);
+  const [url,init]=network.mock.calls[0].arguments;
+  assert.equal(url,'/api/news/rss-deep-ui/analysis');
+  assert.equal(init?.body,undefined);
+  assert.deepEqual(init,{method:'POST',headers:{'X-News-Analysis-Request':'1'},signal:init?.signal});
+});
+
+test('empty personal snapshot links to portfolio while watchlist alone still computes relevance',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>Response.json(serverAnalysis));
+  const empty=await requestPersonalAnalysis(result.newsId,false,localStore([]));
+  const html=renderToStaticMarkup(createElement(NewsAIAnalysisContent,empty));
+  assert.match(html,/href="\/portfolio"[^>]*>尚未新增個人持股；請到『我的投資組合』新增後即可看到影響/);
+  assert.doesNotMatch(html,/2330 台積電|news-ai-holding"/);
+  const watched=await requestPersonalAnalysis(result.newsId,false,localStore([],['NVDA']));
+  const watchedHtml=renderToStaticMarkup(createElement(NewsAIAnalysisContent,watched));
+  assert.match(watchedHtml,/與觀察清單 NVDA 有關/);
+  assert.doesNotMatch(watchedHtml,/尚未新增個人持股|2330 台積電/);
+});
+
+test('unreadable storage never falls back to demo holdings',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>Response.json(serverAnalysis));
+  const panel=await requestPersonalAnalysis(result.newsId,false,()=>{throw Error('blocked');});
+  assert.equal(panel.result?.portfolio,null);
+  const html=renderToStaticMarkup(createElement(NewsAIAnalysisContent,panel));
+  assert.match(html,/無法讀取此瀏覽器/);
+  assert.doesNotMatch(html,/2330 台積電/);
+});
+
 test('deep UI shows event, holding-specific evidence, scenarios and uncertainty in closed disclosures',()=>{
   assert.equal(isNewsAIResponse(result),true);
   const html=renderToStaticMarkup(createElement(NewsAIAnalysisContent,{result}));

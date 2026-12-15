@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { NewsExposurePanel } from './NewsExposurePanel';
+import { computeNewsPortfolioImpact } from '@/lib/calculations/newsRelevance';
+import { securities } from '@/lib/mock/data';
+import { createPersonalInvestmentRepository, type PersonalStorage } from '@/lib/services/personalInvestmentRepository';
 import Link from 'next/link';
 import type { NewsAIAnalysis } from '@/lib/types/newsAnalysis';
 import { peopleRegistry } from '@/lib/data/peopleRegistry';
@@ -37,6 +39,19 @@ export async function requestAnalysis(newsId:string,retry=false):Promise<NewsAIA
   pending.set(newsId,request);
   try {return await request} finally {pending.delete(newsId)}
 }
+type PanelAnalysis = {result:NewsAIAnalysis|null; personalStatus?:'empty'|'error'};
+
+// Only the public analysis is shared. Read the browser snapshot after the request completes.
+export async function requestPersonalAnalysis(newsId:string,retry=false,storage:()=>PersonalStorage=()=>window.localStorage):Promise<PanelAnalysis> {
+  const result=await requestAnalysis(newsId,retry);
+  if(result.status!=='ok' || !result.market) return {result};
+  const repo=createPersonalInvestmentRepository(storage,securities.map(s=>s.symbol));
+  if(!repo.load().ok) return {result:{...result,portfolio:null},personalStatus:'error'};
+  const {holdings,watchlist}=repo.getState().snapshot;
+  const portfolio=computeNewsPortfolioImpact(result.market,holdings,watchlist);
+  return {result:{...result,portfolio},personalStatus:holdings.length || watchlist.length ? undefined : 'empty'};
+}
+
 function SymbolTags({symbols,inferred=false}:{symbols:string[];inferred?:boolean}) {
   return <div className={`news-ai-tags ${inferred?'news-ai-inferred':''}`}>{symbols.map(s=><Link key={s} href={`/stock/${encodeURIComponent(s)}`}>{inferred?'AI 推論：':''}{s}</Link>)}</div>;
 }
@@ -44,27 +59,25 @@ export function NewsAIAnalysisPanel({newsId}:{newsId:string}) {
   const started=useRef(false);
   const busy=useRef(false);
   const [loading,setLoading]=useState(false);
-  const [result,setResult]=useState<NewsAIAnalysis|null>(null);
+  const [analysis,setAnalysis]=useState<PanelAnalysis>({result:null});
   const [failed,setFailed]=useState(false);
-  const [exposureActive,setExposureActive]=useState(false);
   async function loadAnalysis(retry=false) {
     // Guard immediately, before React renders the disabled retry button.
     if(busy.current) return;
     busy.current=true; started.current=true; setLoading(true); setFailed(false);
-    try {setResult(await requestAnalysis(newsId,retry))} catch {setFailed(true)} finally {busy.current=false; setLoading(false)}
+    try {setAnalysis(await requestPersonalAnalysis(newsId,retry))} catch {setFailed(true)} finally {busy.current=false; setLoading(false)}
   }
   return <details className="news-ai-panel" onToggle={event=>{
     if(event.target===event.currentTarget && event.currentTarget.open) {
-      setExposureActive(true);
       if(!started.current) void loadAnalysis();
     }
   }}>
     <summary>AI 影響分析 ▾</summary>
-    <NewsAIAnalysisContent result={result} loading={loading} failed={failed} onRetry={()=>void loadAnalysis(true)} intelligence={<NewsExposurePanel key={newsId} newsId={newsId} active={exposureActive}/>}/>
+    <NewsAIAnalysisContent {...analysis} loading={loading} failed={failed} onRetry={()=>void loadAnalysis(true)}/>
   </details>;
 }
 
-export function NewsAIAnalysisContent({result,loading=false,failed=false,onRetry,intelligence}:{result:NewsAIAnalysis|null;loading?:boolean;failed?:boolean;onRetry?:()=>void;intelligence?:ReactNode}) {
+export function NewsAIAnalysisContent({result,personalStatus,loading=false,failed=false,onRetry,intelligence}:PanelAnalysis & {loading?:boolean;failed?:boolean;onRetry?:()=>void;intelligence?:ReactNode}) {
   const paused=result?.status==='unavailable' && result.errorCode==='ai_paused';
   const [clock,setClock]=useState(()=>Date.now());
   const retryAt=paused?NaN:Date.parse(result?.retryAt ?? '');
@@ -87,7 +100,12 @@ export function NewsAIAnalysisContent({result,loading=false,failed=false,onRetry
       {market && <>
         <p className="news-ai-notice" role="note">{newsInputNotice(result?.inputBasis)}</p>
         <InvestmentSummary market={market} portfolio={portfolio}/>
-        <PortfolioOverview portfolio={portfolio}/>
+        {personalStatus ? <section className="news-ai-card news-ai-portfolio" aria-label="我的投資組合影響">
+          <h4>我的投資組合影響</h4>
+          <p className="news-ai-secondary">{personalStatus==='empty'
+            ? <Link href="/portfolio" prefetch={false}>尚未新增個人持股；請到『我的投資組合』新增後即可看到影響</Link>
+            : '無法讀取此瀏覽器的個人持股與觀察清單，暫時無法計算影響。'}</p>
+        </section> : <PortfolioOverview portfolio={portfolio}/>}
         {intelligence}
         <WatchFactors factors={market.watchFactors} compact/>
         <details className="news-ai-deep-details news-ai-full"><summary>查看完整深度分析</summary>

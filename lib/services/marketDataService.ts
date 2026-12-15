@@ -17,7 +17,12 @@ export interface MarketDataService {
   getHistory(symbol: string): Promise<PriceHistory>;
 }
 import { normalizeSymbol } from '@/lib/utils/marketSymbols';
-const providerSymbols: Record<string,string> = {'0050':'0050.TW','2330':'2330.TW','2317':'2317.TW',TAIEX:'^TWII',SP500:'^GSPC',NASDAQ:'^IXIC',DOW:'^DJI'};
+const providerSymbols: Record<string,string> = {
+  '0050':'0050.TW','2330':'2330.TW','2317':'2317.TW',
+  '2454':'2454.TW','2308':'2308.TW','3711':'3711.TW','1303':'1303.TW',
+  '2383':'2383.TW','2891':'2891.TW','2881':'2881.TW','2303':'2303.TW',
+  TAIEX:'^TWII',SP500:'^GSPC',NASDAQ:'^IXIC',DOW:'^DJI',
+};
 const provider = createYahooProvider();
 const quote = cache((symbol:string)=>provider.getQuote(providerSymbols[symbol] ?? symbol));
 const history = cache((symbol:string)=>provider.getHistory(providerSymbols[symbol] ?? symbol));

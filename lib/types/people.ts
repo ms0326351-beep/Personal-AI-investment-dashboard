@@ -9,6 +9,8 @@ export interface KeyPerson {
   category: PersonCategory;
   relatedSymbols: string[];
   currentImpactLevel: ImpactLevel;
+  /** Name/title keywords (中英文皆可) used for matching this person in real news text. Empty = not yet identified as a real individual. */
+  aliases: string[];
 }
 export interface PersonEvent {
   id: string;

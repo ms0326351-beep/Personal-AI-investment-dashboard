@@ -1,6 +1,7 @@
 import type { NewsItem } from './index';
 import type { Confidence, DataStatus, ExposureDataset, ExposureEvidence, EvidenceSource, ExposureRelationship } from './exposure';
 import type { EtfLookThroughSummary, UnderlyingExposure } from './etfExposure';
+import type { NewsInputBasis } from '../utils/newsAnalysisInput';
 
 export type TransmissionDirection = 'positive' | 'negative' | 'mixed' | 'uncertain';
 export type TransmissionBasis = 'reported' | 'inferred' | 'unknown';
@@ -25,7 +26,48 @@ export interface NewsExposureEvent {
   /** Actual source observation time supplied by the caller, never backdated to publication. */
   observedAt: string;
   anchors: NewsEventAnchor[];
+  /** Optional candidate records only; never promoted from legacy string lists. */
+  relations?: NewsRelationCandidate[];
   scenario?: { condition: string; demandKind: DemandKind };
+}
+export type NewsRelationReference = { namespace: 'news' | 'foundation' | 'registry' | 'mention'; id: string };
+export interface NewsContentVersion {
+  newsId: string;
+  format: 'selected-news-v1';
+  /** SHA-256 of UTF-8 JSON.stringify([format, newsId, inputBasis, title, excerpt]). */
+  sha256: string;
+}
+export interface NewsRelationEvidence extends ExposureEvidence {
+  inputBasis: NewsInputBasis;
+  contentVersion: NewsContentVersion;
+  /** Zero-based UTF-16 offsets; end is exclusive, in the selected text. */
+  locator: { field: 'title' | 'excerpt'; start: number; end: number };
+}
+export const NEWS_CANDIDATE_RELATION_TYPES = ['news_mention','person_mention','person_statement','company_announcement',
+  'security_mention','inferred_security',...NEWS_RELATION_TYPES] as const;
+export interface NewsRelationCandidate {
+  id: string;
+  newsId: string;
+  source: NewsRelationReference;
+  target: NewsRelationReference;
+  relationType: typeof NEWS_CANDIDATE_RELATION_TYPES[number];
+  nature: 'direct' | 'indirect';
+  basis: TransmissionBasis;
+  evidenceIds: string[];
+  counterEvidenceIds: string[];
+  reasoning: string;
+  limitations: string[];
+  verificationStatus: 'unreviewed' | 'supported' | 'conflicted' | 'insufficient' | 'rejected';
+  review?: { reviewerId: string; reviewedAt: string; rationale: string };
+}
+/** Explicit caller-supplied scope, not an entity store or proof of registry identity. */
+export interface NewsRelationValidationScope {
+  news: NewsItem[];
+  foundationEntityIds: string[];
+  registryEntityIds: string[];
+  mentionIds: string[];
+  sources: EvidenceSource[];
+  evidence: NewsRelationEvidence[];
 }
 /** Enriches an existing Foundation edge. No parallel entity/relationship store.
  * Direction is an explicitly reviewed conditional sensitivity, never implied by an edge name.

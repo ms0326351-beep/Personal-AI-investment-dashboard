@@ -10,9 +10,13 @@ import { executeProductionMigration } from './postgres/productionMigration';
 const fixtureConfig=():BootstrapExecutionConfig=>{const id=randomUUID();return {target:{environment:'production',databaseName:'neondb',databaseInstanceId:id},preparation:{environment:'production',database:'neondb',postgresMajor:18,instanceUuid:id,migratorPassword:randomBytes(32).toString('hex'),runtimePassword:randomBytes(32).toString('hex'),operatorTargetConfirmed:true,uuidStoredOutsideRepository:true,rolesReviewed:true,restoreCapabilityReviewed:true,restorePointReviewed:true,forwardFixReviewed:true}};};
 test('H.1 isolated real CLI fails closed with no credentials, no env file loading',()=>{
   for(const [script,arg] of [['sec-production-bootstrap.ts','--execute'],['sec-production-bootstrap-verify.ts','--verify']]){
-    const r=spawnSync(process.execPath,['node_modules/tsx/dist/cli.mjs','--conditions=react-server','scripts/'+script,arg],{encoding:'utf8',timeout:15000,env:{NODE_ENV:'test',PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,LOCALAPPDATA:process.env.LOCALAPPDATA}});
-    assert.equal(r.status,1);assert.equal(r.stdout,'');assert.doesNotMatch(r.stderr,/MODULE_NOT_FOUND|postgresql:\/\/|password|neon\.tech/i);
-    assert.equal(r.stderr.trim().split(/\r?\n/).length,1);
+    const bootstrap=script==='sec-production-bootstrap.ts';
+    const args=bootstrap?['scripts/sec-production-bootstrap-supervisor.mjs',arg]:['node_modules/tsx/dist/cli.mjs','--conditions=react-server','scripts/'+script,arg];
+    const r=spawnSync(process.execPath,args,{encoding:'utf8',timeout:15000,env:{NODE_ENV:'test',PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,LOCALAPPDATA:process.env.LOCALAPPDATA}});
+    assert.equal(r.status,1);assert.doesNotMatch(r.stdout+r.stderr,/MODULE_NOT_FOUND|postgresql:\/\/|password|neon\.tech/i);
+    if(bootstrap){assert.deepEqual(JSON.parse(r.stdout),{status:'REFUSED',verificationRequired:false,failureStage:null,
+      validatedErrorCode:'UNCLASSIFIED',stageDurationMs:null,cleanup:{status:'NOT_REQUIRED',validatedErrorCode:null,durationMs:0}});assert.equal(r.stderr,'');}
+    else{assert.equal(r.stdout,'');assert.equal(r.stderr.trim().split(/\r?\n/).length,1);}
   }
 });
 test('H.1 exact action/checksum/test-instance approval, no truthy values',async()=>{
@@ -21,8 +25,8 @@ test('H.1 exact action/checksum/test-instance approval, no truthy values',async(
   const env:Record<string,string>={DATABASE_DIRECT_URL:url.toString(),DATABASE_ENV:'production',DB_EXPECTED_DATABASE:'neondb',DB_EXPECTED_INSTANCE_ID:c.target.databaseInstanceId,
     BOOTSTRAP_MIGRATOR_PASSWORD:c.preparation.migratorPassword,BOOTSTRAP_RUNTIME_PASSWORD:c.preparation.runtimePassword,
     BOOTSTRAP_TARGET_ACCEPTED:'CONFIRMED',BOOTSTRAP_UUID_STORED:'CONFIRMED',BOOTSTRAP_ROLES_ACCEPTED:'CONFIRMED',BOOTSTRAP_RESTORE_ACCEPTED:'CONFIRMED',BOOTSTRAP_RECOVERY_POINT_ACCEPTED:'CONFIRMED',BOOTSTRAP_RECOVERY_PROCEDURE_ACCEPTED:'CONFIRMED'};
-  for(const value of ['', 'true','YES','1','dummy'])await assert.rejects(bootstrapConfig({...env,PRODUCTION_BOOTSTRAP_WRITE_APPROVED:value}));
-  const approval=`BOOTSTRAP_V2:${m.actions[0].sha256}:${c.target.databaseInstanceId}`; // Random local fixture identity only, never an operational approval.
+  for(const value of ['', 'true','YES','1','dummy',`BOOTSTRAP_V3:${m.actions[0].sha256}:${c.target.databaseInstanceId}`,`BOOTSTRAP_V2:${m.actions[0].sha256}:${c.target.databaseInstanceId}`])await assert.rejects(bootstrapConfig({...env,PRODUCTION_BOOTSTRAP_WRITE_APPROVED:value}));
+  const approval=`BOOTSTRAP_V4:${m.actions[0].sha256}:${c.target.databaseInstanceId}`; // Random local fixture identity only, never an operational approval.
   const valid={...env,PRODUCTION_BOOTSTRAP_WRITE_APPROVED:approval};assert.deepEqual((await bootstrapConfig(valid)).target,c.target);
   for(const patch of [{DATABASE_ENV:'test'},{DB_EXPECTED_DATABASE:'other'},{DB_EXPECTED_INSTANCE_ID:''},{DB_EXPECTED_INSTANCE_ID:'invalid'},{DATABASE_DIRECT_URL:url.toString().replace('localhost','local-pooler.invalid')},{BOOTSTRAP_UUID_STORED:'true'}])await assert.rejects(bootstrapConfig({...valid,...patch}));
 });
@@ -37,6 +41,14 @@ if(process.env.SEC_PROVISIONING_LOCAL==='1')test('H.1 disposable real PG18 execu
     const binding=docker(['port',name,'5432/tcp']);assert.match(binding,/^127\.0\.0\.1:\d+$/);
     const opts={host:'127.0.0.1',port:Number(binding.split(':')[1]),database:'neondb',max:2,connectionTimeoutMillis:1000,query_timeout:5000,idleTimeoutMillis:1000};
     const admin=new Pool({...opts,user:'postgres'});pools.push(admin);const config=fixtureConfig();
+    // Reproduce observed ACL sources in THIS disposable database only.
+    await admin.query(`CREATE ROLE neon_superuser NOLOGIN; CREATE ROLE neon_service NOLOGIN INHERIT;
+      GRANT neon_superuser TO neon_service WITH INHERIT TRUE, SET TRUE;
+      GRANT CONNECT,CREATE,TEMPORARY ON DATABASE neondb TO neon_superuser;
+      CREATE ROLE sec_preflight_ro LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 1;
+      GRANT CONNECT ON DATABASE neondb TO sec_preflight_ro;
+      ALTER ROLE sec_preflight_ro SET default_transaction_read_only=on;
+      GRANT USAGE ON SCHEMA public TO PUBLIC; REVOKE CREATE ON SCHEMA public FROM PUBLIC;`);
     // Wrap real pg boundary for local failure injection. No production switches, fake database or transport.
     function injected(transform:(sql:string)=>string,afterCommit=false){let commits=0;
       const pool={connect:async()=>{const c=await admin.connect();return {query:async(sql:string,args?:unknown[])=>{
@@ -63,7 +75,8 @@ if(process.env.SEC_PROVISIONING_LOCAL==='1')test('H.1 disposable real PG18 execu
         assert.equal((await executeBootstrap(p.pool,config)).status,'FAILED_ROLLED_BACK');assert.equal(p.commits(),0);
         assert.equal((await verifyBootstrap(admin,config.target)).status,'NOT_BOOTSTRAPPED');
       }
-      await assert.rejects(executeBootstrap(admin,{...config,target:{...config.target,databaseName:'wrong_database'}}));
+      assert.deepEqual(await executeBootstrap(admin,{...config,target:{...config.target,databaseName:'wrong_database'}}),
+        {status:'REFUSED',verificationRequired:false,failureStage:null,validatedErrorCode:'UNCLASSIFIED',stageDurationMs:null});
     });
     await t.test('precommit disconnect ambiguity stays UNKNOWN; verifier proves no commit',async()=>{
       const p={connect:async()=>{const c=await admin.connect();return {query:async(sql:string,args?:unknown[])=>{
@@ -79,6 +92,30 @@ if(process.env.SEC_PROVISIONING_LOCAL==='1')test('H.1 disposable real PG18 execu
       assert.equal(result.status,'UNKNOWN_COMMIT');assert.equal(p.commits(),1);
       assert.equal((await verifyBootstrap(admin,config.target)).status,'VERIFIED');
       const output=JSON.stringify(result);for(const secret of [config.target.databaseInstanceId,config.preparation.runtimePassword,config.preparation.migratorPassword])assert.ok(!output.includes(secret));
+    });
+    await t.test('provider public USAGE retained, CREATE denied; preflight CONNECT survives but TEMP does not',async()=>{
+      const p=(await admin.query(`SELECT has_schema_privilege('neon_service','public','USAGE') AS usage,
+        has_schema_privilege('neon_service','public','CREATE') AS create_schema,
+        has_database_privilege('neon_service','neondb','CONNECT') AS connect,
+        has_database_privilege('neon_service','neondb','TEMP') AS temp`)).rows[0];
+      assert.deepEqual(p,{usage:true,create_schema:false,connect:true,temp:true});
+      const ro=new Pool({...opts,user:'sec_preflight_ro',max:1});
+      try{assert.equal((await ro.query('SHOW default_transaction_read_only')).rows[0].default_transaction_read_only,'on');
+        const p=(await ro.query(`SELECT has_database_privilege(current_user,'neondb','CONNECT') AS connect,
+          has_database_privilege(current_user,'neondb','TEMP') AS temp,
+          has_schema_privilege(current_user,'public','USAGE') AS usage,
+          has_schema_privilege(current_user,'public','CREATE') AS create_schema`)).rows[0];
+        assert.deepEqual(p,{connect:true,temp:false,usage:true,create_schema:false});
+        await assert.rejects(ro.query('SELECT * FROM sec_admin.database_identity'));
+      }finally{await ro.end();}
+    });
+    await t.test('PUBLIC CREATE and missing PUBLIC USAGE both fail verification',async()=>{
+      await admin.query('GRANT CREATE ON SCHEMA public TO PUBLIC');
+      try{assert.equal((await verifyBootstrap(admin,config.target)).status,'PRIVILEGE_MISMATCH');}
+      finally{await admin.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');}
+      await admin.query('REVOKE USAGE ON SCHEMA public FROM PUBLIC');
+      try{assert.equal((await verifyBootstrap(admin,config.target)).status,'PRIVILEGE_MISMATCH');}
+      finally{await admin.query('GRANT USAGE ON SCHEMA public TO PUBLIC');}
     });
     await t.test('duplicate execution is refused with state intact',async()=>{assert.equal((await executeBootstrap(admin,config)).status,'FAILED_ROLLED_BACK');assert.equal((await verifyBootstrap(admin,config.target)).status,'VERIFIED');});
     await t.test('wrong UUID is IDENTITY_MISMATCH',async()=>{assert.equal((await verifyBootstrap(admin,{...config.target,databaseInstanceId:randomUUID()})).status,'IDENTITY_MISMATCH');});
@@ -128,9 +165,22 @@ if(process.env.SEC_PROVISIONING_LOCAL==='1')test('H.1 disposable real PG18 execu
     });
     await t.test('intended migrator scope and runtime necessary queries remain usable',async()=>{
       for(const sql of ['CREATE ROLE forbidden',"UPDATE sec_admin.database_identity SET environment='test'"])await assert.rejects(migrator.query(sql),(e:unknown)=>(e as {code:string}).code==='42501');
+      await admin.query('REVOKE USAGE ON SCHEMA public FROM PUBLIC');
       await admin.query('GRANT CREATE ON DATABASE neondb TO investment_dashboard_migrator');
-      try{assert.equal((await executeProductionMigration(migrator,config.target,{writeApproved:true,restoreCapabilityReviewed:true,restorePointReviewed:true,forwardFixReviewed:true})).applied,1);}finally{await admin.query('REVOKE CREATE ON DATABASE neondb FROM investment_dashboard_migrator');}
-      const c=await runtime.connect();try{await c.query('BEGIN');await c.query('SELECT * FROM sec_app.sec_filings');await c.query('UPDATE sec_app.sec_filings SET updated_at=now() WHERE false');await c.query('DELETE FROM sec_app.sec_transactions WHERE false');await c.query('SELECT * FROM sec_app.sec_ingestion_attempts');await c.query('ROLLBACK');}finally{c.release();}
+      try{assert.equal((await executeProductionMigration(migrator,config.target,{writeApproved:true,restoreCapabilityReviewed:true,restorePointReviewed:true,forwardFixReviewed:true})).applied,2);}finally{await admin.query('REVOKE CREATE ON DATABASE neondb FROM investment_dashboard_migrator');}
+      const c=await runtime.connect();try{await c.query('BEGIN');await c.query('SELECT * FROM sec_app.sec_filings');await c.query('UPDATE sec_app.sec_filings SET updated_at=now() WHERE false');await c.query('DELETE FROM sec_app.sec_transactions WHERE false');await c.query('SELECT * FROM sec_app.sec_ingestion_attempts');await c.query('ROLLBACK');}finally{c.release();await admin.query('GRANT USAGE ON SCHEMA public TO PUBLIC');}
+    });
+    await t.test('bootstrap and full chain add no PUBLIC table sequence or function privileges',async()=>{
+      const grants=await admin.query(`WITH objects AS MATERIALIZED (
+        SELECT c.oid,c.relowner,c.relacl,CASE WHEN c.relkind='S' THEN 's'::"char" ELSE 'r'::"char" END AS aclkind
+        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname IN ('sec_admin','sec_app') AND c.relkind IN ('r','p','v','m','f','S')
+      ) SELECT a.privilege_type FROM objects o
+        CROSS JOIN LATERAL aclexplode(COALESCE(o.relacl,acldefault(o.aclkind,o.relowner))) a WHERE a.grantee=0
+      UNION ALL SELECT a.privilege_type FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a
+        WHERE n.nspname IN ('sec_admin','sec_app') AND a.grantee=0`);
+      assert.equal(grants.rowCount,0);
     });
     await t.test('success classification on second blank local database instance',async()=>{
       // Local cleanup only, explicitly enumerated objects; no production/reset CLI path.

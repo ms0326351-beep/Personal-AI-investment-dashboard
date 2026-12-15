@@ -16,7 +16,7 @@ import { createSecIngestionService } from './secIngestionService';
 import { secContractInput as input,secContractEnvelope as envelope } from './testing/secIngestionContract';
 import { form4Fixtures } from '../utils/fixtures/secForm4Xml';
 
-if(process.env.SEC_FORMAL_PG_LOCAL==='1')test('formal Bootstrap V2 / 001 / 002 on real local PG18',{timeout:100000},async t=>{
+if(process.env.SEC_FORMAL_PG_LOCAL==='1')test('formal Bootstrap V4 / 001 / 002 on real local PG18',{timeout:100000},async t=>{
   const port=Number(process.env.SEC_FORMAL_PG_PORT),marker=process.env.SEC_FORMAL_PG_MARKER;
   assert.ok(Number.isInteger(port)&&port>1024&&port<65536);assert.match(marker??'',/^[a-f0-9-]{36}$/);
   const opts={host:'127.0.0.1',port,database:'neondb',ssl:false as const,max:3,connectionTimeoutMillis:2000,query_timeout:15000,idleTimeoutMillis:500};
@@ -33,7 +33,7 @@ if(process.env.SEC_FORMAL_PG_LOCAL==='1')test('formal Bootstrap V2 / 001 / 002 o
   async function run(list:SecMigration[]){return runSecMigrations(migrator,target,'sec_app',list,'direct');}
   try{
     await safe();assert.equal(Math.floor(Number((await admin.query('SHOW server_version_num')).rows[0].server_version_num)/10000),18);
-    await t.test('reviewed Bootstrap V2 bytes and restricted migrator baseline',async()=>{
+    await t.test('manifest-pinned Bootstrap V4 bytes and restricted migrator baseline',async()=>{
       const artifact=await loadBootstrapArtifact();
       const sql=artifact.sql.replaceAll('<LOCALLY_GENERATED_INSTANCE_UUID>',marker!).replaceAll('<GENERATE_MIGRATOR_PASSWORD_LOCALLY>',randomBytes(32).toString('hex'))
         .replaceAll('<GENERATE_RUNTIME_PASSWORD_LOCALLY>',randomBytes(32).toString('hex')).replaceAll('<BOOTSTRAP_TEMPLATE_SHA256>',artifact.manifest.actions[0].sha256);

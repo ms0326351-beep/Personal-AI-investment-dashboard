@@ -48,6 +48,12 @@ export interface FilingRow {
   otherManagers: string[];
   evidence: Provenance['evidence'];
   quality: FilingQuality;
+  /** Form 4 only. Absence is unknown; stage 1 validation rejects reported. */
+  ownerAttribution?: {
+    status: 'unknown' | 'reported';
+    references: string[];
+    evidence?: Provenance['evidence'];
+  };
 }
 /** Parsed source contract; provider-specific XML/JSON extraction must preserve row IDs/footnotes. */
 export interface FilingDocument {
@@ -65,6 +71,8 @@ export interface FilingDocument {
   publicTableComplete: boolean;
   confidentialOmissions: boolean | null;
   participants: FilingParticipant[];
+  /** Form 4 document-local references; absence never implies an owner mapping. */
+  ownerReferenceMap?: { reference: string; participantIndex: number }[];
   amendment: { kind: 'original' | 'restatement' | 'additional' | 'correction' | 'unknown'; previousFilingId: string | null };
   rows: FilingRow[];
 }

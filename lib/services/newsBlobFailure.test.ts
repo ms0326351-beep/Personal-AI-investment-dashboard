@@ -27,7 +27,7 @@ for(const failure of [401,403,429,500,'network'] as const) {
     const transport=sdk(failure,false,true);
     const cache=createNewsAnalysisCache(()=>transport.store,Date.now,()=>{},()=>true);
     let calls=0;
-    const service=createNewsAnalysisService({cache,requireSharedCoordination:()=>true,provider:{async analyzeNews(){calls++;throw Error('must not run');}}});
+    const service=createNewsAnalysisService({cache,dailyLimit:()=>50,requireSharedCoordination:()=>true,provider:{async analyzeNews(){calls++;throw Error('must not run');}}});
     const result=await service.getOrCreateAnalysis(item,[],[]);
     assert.equal(result.status,'unavailable');assert.equal(result.market,null);assert.equal(calls,0);
   });
@@ -41,7 +41,7 @@ for(const failure of [401,403,429,500,'network','timeout'] as const) {
     await assert.rejects(cache.acquireLease('article','owner'),/coordination unavailable/);
     await assert.rejects(cache.reserveBudget('2026-10-06',50,'owner'),/coordination unavailable/);
     let calls=0;
-    const service=createNewsAnalysisService({cache,requireSharedCoordination:()=>true,provider:{async analyzeNews(){calls++;throw Error('must not run');}}});
+    const service=createNewsAnalysisService({cache,dailyLimit:()=>50,requireSharedCoordination:()=>true,provider:{async analyzeNews(){calls++;throw Error('must not run');}}});
     for(const retry of [false,true]) {
       const result=await service.getOrCreateAnalysis(item,[],[],retry);
       assert.equal(result.status,'unavailable');assert.equal(result.market,null);
@@ -60,7 +60,7 @@ test('B1 real SDK 412 remains unresolved conditional conflict; no provider call'
   assert.equal(await cache.reserveBudget('day',50,'owner'),false);
   assert.equal((await createAnalysisRequestGuard(()=>transport.store).check())?.status,429);
   let calls=0;
-  const service=createNewsAnalysisService({cache,requireSharedCoordination:()=>true,wait:async()=>{},provider:{async analyzeNews(){calls++;throw Error('must not run');}}});
+  const service=createNewsAnalysisService({cache,dailyLimit:()=>50,requireSharedCoordination:()=>true,wait:async()=>{},provider:{async analyzeNews(){calls++;throw Error('must not run');}}});
   assert.equal((await service.getOrCreateAnalysis(item,[],[])).status,'unavailable');
   assert.equal(calls,0);
 });

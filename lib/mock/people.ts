@@ -1,18 +1,10 @@
-import type { KeyPerson, PersonEvent, DayTimelineEntry } from '@/lib/types/people';
+import type { PersonEvent, DayTimelineEntry } from '@/lib/types/people';
 
-// All roles, statements and schedules below belong to a fictional scenario.
+// personEvents/dayTimeline below are a fictional example scenario (headlines, impact
+// direction/level, schedule) — pending Phase 2B (GPT-based extraction from real news).
+// Person identity (name/title/organization) now lives in lib/data/peopleRegistry.ts.
 export const peopleDate = '2026-09-10';
 export const peopleTime = '13:30';
-export const people: Omit<KeyPerson, 'currentImpactLevel'>[] = [
-  {id:'jensen-huang',name:'黃仁勳',title:'企業領袖',organization:'NVIDIA',category:'corporate_leader',relatedSymbols:['NVDA','2330','0050']},
-  {id:'jerome-powell',name:'鮑爾',title:'貨幣政策人物',organization:'Fed 情境',category:'central_bank',relatedSymbols:['QQQ','VOO','AAPL']},
-  {id:'donald-trump',name:'川普',title:'美國政治人物',organization:'美國政策情境',category:'us_politics',relatedSymbols:['2330','0050','AAPL']},
-  {id:'tim-cook',name:'庫克',title:'企業領袖',organization:'Apple',category:'corporate_leader',relatedSymbols:['AAPL','2317']},
-  {id:'cc-wei',name:'魏哲家',title:'企業領袖',organization:'台積電',category:'corporate_leader',relatedSymbols:['2330','0050']},
-  {id:'elon-musk',name:'馬斯克',title:'企業領袖',organization:'電動車與科技產業情境',category:'corporate_leader',relatedSymbols:[]},
-  {id:'tw-executive',name:'行政院發言代表',title:'政策發言窗口',organization:'台灣行政院情境',category:'tw_politics',relatedSymbols:['0050','2317']},
-  {id:'tw-regulator',name:'金管會代表',title:'金融監理窗口',organization:'台灣金融監理情境',category:'regulator',relatedSymbols:['0050']},
-];
 export const personEvents: PersonEvent[] = [
   {id:'huang-demand',personId:'jensen-huang',occurredAt:'2026-09-10T11:00:00+08:00',headline:'示例：談 AI 運算需求，供應鏈成為觀察焦點',impactDirection:'bullish',impactLevel:'high',affectedMarkets:['AI','半導體','台股','美股'],affectedSymbols:['NVDA','2330','0050']},
   {id:'powell-rates',personId:'jerome-powell',occurredAt:'2026-09-10T08:00:00+08:00',headline:'示例：政策展望偏審慎，市場重估利率路徑',impactDirection:'bearish',impactLevel:'high',affectedMarkets:['利率','美股'],affectedSymbols:['QQQ','VOO','AAPL']},

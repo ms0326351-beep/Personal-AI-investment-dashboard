@@ -123,3 +123,34 @@ test('429/503 request guards preserve safe unavailable UI and retry countdown wi
     }
   } finally {globalThis.fetch=previous;}
 });
+
+test('503 ai_paused is validated and rendered without retry, quota or countdown',async()=>{
+  const previous=globalThis.fetch;
+  const paused:NewsAIAnalysis={...result,status:'unavailable',market:null,portfolio:null,
+    unavailableReason:'AI 分析目前暫停；原始新聞仍可正常閱讀。',errorCode:'ai_paused'};
+  try {
+    globalThis.fetch=async()=>Response.json(paused,{status:503});
+    const received=await requestAnalysis(result.newsId);
+    assert.deepEqual(received,paused);assert.equal(isNewsAIResponse(received),true);
+    // Even stale retry metadata must not activate the paused UI countdown.
+    const html=renderToStaticMarkup(createElement(NewsAIAnalysisContent,{
+      result:{...received,retryAt:'2099-01-01T00:00:00Z'},onRetry:()=>{},
+    }));
+    assert.match(html,/AI 分析目前暫停/);assert.match(html,/原始新聞仍可正常閱讀/);
+    assert.doesNotMatch(html,/重試 AI 分析|秒後重試|每日上限|重試會重新/);
+  } finally {globalThis.fetch=previous;}
+});
+
+test('503 malformed or mismatched pause payload retains generic retry behavior',async()=>{
+  const previous=globalThis.fetch;
+  try {
+    for(const payload of [{errorCode:'ai_paused'},
+      {...result,newsId:'rss-other',status:'unavailable',market:null,portfolio:null,unavailableReason:'not trusted',errorCode:'ai_paused'}]) {
+      globalThis.fetch=async()=>Response.json(payload,{status:503,headers:{'Retry-After':'30'}});
+      const received=await requestAnalysis(result.newsId);
+      assert.notEqual(received.errorCode,'ai_paused');assert.ok(received.retryAt);
+      const html=renderToStaticMarkup(createElement(NewsAIAnalysisContent,{result:received,onRetry:()=>{}}));
+      assert.match(html,/重試 AI 分析/);assert.doesNotMatch(html,/not trusted/);
+    }
+  } finally {globalThis.fetch=previous;}
+});

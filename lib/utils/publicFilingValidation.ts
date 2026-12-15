@@ -48,10 +48,47 @@ export function parseFilingDocument(input: unknown): FilingDocument {
     requireField(p && ['subject','filer','reporting_owner','manager','beneficial_owner','speaker','author'].includes(p.role), 'participant role'); identity(p.identity);
     requireField(p.identity.kind !== 'security', 'security cannot be a filing participant');
   }
+  if ('ownerReferenceMap' in d) {
+    requireField(Object.hasOwn(d, 'ownerReferenceMap') && d.form === 'FORM4' && Array.isArray(d.ownerReferenceMap), 'ownerReferenceMap');
+    const references = new Set<string>();
+    const participantIndexes = new Set<number>();
+    for (const mapping of d.ownerReferenceMap) {
+      requireField(mapping && typeof mapping === 'object' && !Array.isArray(mapping), 'owner mapping');
+      const referenceProperty = Object.getOwnPropertyDescriptor(mapping, 'reference');
+      const indexProperty = Object.getOwnPropertyDescriptor(mapping, 'participantIndex');
+      requireField(referenceProperty && Object.hasOwn(referenceProperty, 'value') && referenceProperty.enumerable &&
+        indexProperty && Object.hasOwn(indexProperty, 'value') && indexProperty.enumerable, 'owner mapping data properties');
+      const reference = referenceProperty.value;
+      const participantIndex = indexProperty.value;
+      requireField(typeof reference === 'string' && reference.length > 0 && reference === reference.trim() &&
+        !references.has(reference), 'owner reference');
+      requireField(Number.isSafeInteger(participantIndex) && participantIndex >= 0 &&
+        participantIndex < d.participants.length && d.participants[participantIndex].role === 'reporting_owner' &&
+        !participantIndexes.has(participantIndex), 'owner participant index');
+      references.add(reference);
+      participantIndexes.add(participantIndex);
+    }
+  }
   requireField(Array.isArray(d.rows) && d.rows.length <= 100_000, 'rows');
   const ids = new Set<string>();
   for (const row of d.rows) {
     requireField(row && typeof row.rawSourceId === 'string' && /^[\w.:-]{1,64}$/.test(row.rawSourceId) && !ids.has(row.rawSourceId), 'duplicate row ID'); ids.add(row.rawSourceId);
+    if ('ownerAttribution' in row) {
+      requireField(Object.hasOwn(row, 'ownerAttribution') && d.form === 'FORM4', 'ownerAttribution form');
+      const attribution = row.ownerAttribution;
+      requireField(attribution && typeof attribution === 'object' && !Array.isArray(attribution) &&
+        Object.hasOwn(attribution, 'status') && attribution.status === 'unknown' &&
+        Object.hasOwn(attribution, 'references') && Array.isArray(attribution.references) && attribution.references.length === 0, 'ownerAttribution (reported not supported in stage 1)');
+      if ('evidence' in attribution) {
+        requireField(Object.hasOwn(attribution, 'evidence') && Array.isArray(attribution.evidence), 'owner attribution evidence');
+        for (let i = 0; i < attribution.evidence.length; i++) {
+          requireField(Object.hasOwn(attribution.evidence, i), 'owner attribution evidence hole');
+          const e = attribution.evidence[i];
+          requireField(e && typeof e.id === 'string' && e.id && typeof e.excerpt === 'string' && e.excerpt.trim() &&
+            (e.locator === null || typeof e.locator === 'string'), 'owner attribution evidence');
+        }
+      }
+    }
     requireField(row.security, 'security'); identity(row.security.identity); identity(row.security.issuer);
     requireField(['security','unknown'].includes(row.security.identity.kind) && ['company','unknown'].includes(row.security.issuer.kind), 'security/issuer kind');
     for (const value of [row.security.ticker,row.security.shareClass,row.transactionCode,row.currency,row.ownershipNature,row.investmentDiscretion]) requireField(value === null || (typeof value === 'string' && value.length <= 1000), 'row text');

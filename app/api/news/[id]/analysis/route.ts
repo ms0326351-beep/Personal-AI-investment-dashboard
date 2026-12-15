@@ -1,5 +1,5 @@
 import 'server-only';
-import { newsAnalysisService, unavailableNewsAnalysis } from '@/lib/services/newsAnalysisService';
+import { newsAnalysisService, unavailableNewsAnalysis, getNewsAIDailyLimit, pausedNewsAnalysis } from '@/lib/services/newsAnalysisService';
 import { portfolioRepository } from '@/lib/services/portfolioRepository';
 import { watchlistRepository } from '@/lib/services/watchlistRepository';
 import type { NewsAIAnalysis } from '@/lib/types/newsAnalysis';
@@ -7,16 +7,20 @@ import { resolveNewsForAnalysis } from '@/lib/services/news/newsItemSnapshots';
 import { analysisRequestError, analysisRequestGuard } from '@/lib/services/newsAnalysisGuard';
 
 export const runtime='nodejs';
-const respond=(result:NewsAIAnalysis) => Response.json(
+const respond=(result:NewsAIAnalysis,status=200) => Response.json(
   // The model name participates in server cache keys, but environment values stay server-side.
   {...result,modelVersion:'server-managed'},
-  {headers:{'Cache-Control':'private, no-store'}},
+  {status,headers:{'Cache-Control':'private, no-store'}},
 );
 export async function POST(_request:Request, context:{params:Promise<{id:string}>}) {
   let id='';
   try {
     const invalid=await analysisRequestError(_request);
     if(invalid) return Response.json({message:invalid.message},{status:invalid.status,headers:{'Cache-Control':'private, no-store'}});
+    if(getNewsAIDailyLimit()===0) {
+      id=(await context.params).id;
+      return respond(pausedNewsAnalysis(id.slice(0,64)),503);
+    }
     const limited=await analysisRequestGuard.check();
     if(limited) return Response.json({message:limited.message},{status:limited.status,headers:{'Cache-Control':'private, no-store','Retry-After':String(limited.retryAfter)}});
     id=(await context.params).id;

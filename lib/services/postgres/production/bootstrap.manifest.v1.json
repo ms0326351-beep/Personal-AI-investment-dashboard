@@ -1,6 +1,6 @@
 {
   "schemaVersion": "sec-bootstrap-manifest-v1",
-  "artifactVersion": 2,
+  "artifactVersion": 4,
   "environment": "production",
   "database": "neondb",
   "postgresMajor": 18,
@@ -9,8 +9,8 @@
   "actions": [
     {
       "order": 1,
-      "filename": "PRODUCTION_BOOTSTRAP_V2.sql",
-      "sha256": "ef949df95ad681edf4c323b226e1077e9f7182338df91f37264b142be2915f8a",
+      "filename": "PRODUCTION_BOOTSTRAP_V4.sql",
+      "sha256": "7d61d35cf4efc77e668c18f515d1783afa0885f1a822d07be69c52ad56d52fb6",
       "transactional": true
     }
   ],

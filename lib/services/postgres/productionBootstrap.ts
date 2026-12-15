@@ -10,27 +10,27 @@ export interface BootstrapPreparation {
   restorePointReviewed: boolean; forwardFixReviewed: boolean;
 }
 export interface BootstrapManifest {
-  schemaVersion: 'sec-bootstrap-manifest-v1'; artifactVersion: 2;
+  schemaVersion: 'sec-bootstrap-manifest-v1'; artifactVersion: 4;
   environment: 'production'; database: 'neondb'; postgresMajor: 18;
   requiresExpectedInstanceUuid: true; requiresSeparateWriteApproval: true;
-  actions: [{order: 1; filename: 'PRODUCTION_BOOTSTRAP_V2.sql'; sha256: string; transactional: true}];
+  actions: [{order: 1; filename: 'PRODUCTION_BOOTSTRAP_V4.sql'; sha256: string; transactional: true}];
   recovery: string;
 }
 export function validateBootstrapManifest(value: unknown): BootstrapManifest {
   if (!value || typeof value !== 'object') throw Error('Bootstrap manifest refused');
   const m = value as Partial<BootstrapManifest>;
-  if (m.schemaVersion !== 'sec-bootstrap-manifest-v1' || m.artifactVersion !== 2 ||
+  if (m.schemaVersion !== 'sec-bootstrap-manifest-v1' || m.artifactVersion !== 4 ||
       m.environment !== 'production' || m.database !== 'neondb' || m.postgresMajor !== 18 ||
       m.requiresExpectedInstanceUuid !== true || m.requiresSeparateWriteApproval !== true ||
       !Array.isArray(m.actions) || m.actions.length !== 1 ||
-      m.actions[0]?.order !== 1 || m.actions[0]?.filename !== 'PRODUCTION_BOOTSTRAP_V2.sql' ||
+      m.actions[0]?.order !== 1 || m.actions[0]?.filename !== 'PRODUCTION_BOOTSTRAP_V4.sql' ||
       m.actions[0]?.transactional !== true || !/^[a-f0-9]{64}$/.test(m.actions[0]?.sha256 ?? '') ||
       typeof m.recovery !== 'string' || !m.recovery.trim()) throw Error('Bootstrap manifest refused');
   return m as BootstrapManifest;
 }
 export async function loadBootstrapArtifact() {
   const manifest = validateBootstrapManifest(JSON.parse(await readFile(new URL('./production/bootstrap.manifest.v1.json', import.meta.url), 'utf8')));
-  const sql = await readFile(new URL('./production/PRODUCTION_BOOTSTRAP_V2.sql', import.meta.url), 'utf8');
+  const sql = await readFile(new URL('./production/PRODUCTION_BOOTSTRAP_V4.sql', import.meta.url), 'utf8');
   verifyBootstrapArtifact(manifest, sql);
   return {manifest, sql};
 }

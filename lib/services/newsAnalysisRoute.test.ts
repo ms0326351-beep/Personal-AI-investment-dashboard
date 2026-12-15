@@ -1,10 +1,35 @@
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { POST } from '../../app/api/news/[id]/analysis/route';
 import { newsItemSnapshots } from './news/newsItemSnapshots';
 import { newsAnalysisService, unavailableNewsAnalysis } from './newsAnalysisService';
 import type { NewsItem } from '../types';
 import { analysisRequestGuard } from './newsAnalysisGuard';
+import { isNewsAIResponse } from '../utils/newsAnalysisValidation';
+
+beforeEach(t=>{
+  const previous=process.env.NEWS_AI_DAILY_LIMIT;
+  process.env.NEWS_AI_DAILY_LIMIT='1';
+  t.after(()=>{if(previous===undefined)delete process.env.NEWS_AI_DAILY_LIMIT;else process.env.NEWS_AI_DAILY_LIMIT=previous;});
+});
+
+test('paused or unset limit returns 503 before shared guard, news lookup or analysis',async t=>{
+  const guard=t.mock.method(analysisRequestGuard,'check',async()=>{throw Error('must not guard');});
+  const resolver=t.mock.method(newsItemSnapshots,'find',async()=>{throw Error('must not resolve news');});
+  const analysis=t.mock.method(newsAnalysisService,'getOrCreateAnalysis',async()=>{throw Error('must not analyze');});
+  const network=t.mock.method(globalThis,'fetch',async()=>{throw Error('must not fetch');});
+  for(const limit of [undefined,'0']) {
+    if(limit===undefined)delete process.env.NEWS_AI_DAILY_LIMIT;else process.env.NEWS_AI_DAILY_LIMIT=limit;
+    const response=await POST(new Request('http://localhost/api/news/rss-paused/analysis',{method:'POST',headers:{'X-News-Analysis-Request':'1'}}),{params:Promise.resolve({id:'rss-paused'})});
+    assert.equal(response.status,503);assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+    assert.equal(response.headers.get('Retry-After'),null);
+    const result=await response.json();assert.equal(isNewsAIResponse(result),true);
+    assert.equal(result.newsId,'rss-paused');assert.equal(result.errorCode,'ai_paused');assert.equal(result.retryAt,undefined);
+    assert.equal(result.market,null);assert.equal(result.portfolio,null);
+  }
+  assert.equal(guard.mock.callCount(),0);assert.equal(resolver.mock.callCount(),0);
+  assert.equal(analysis.mock.callCount(),0);assert.equal(network.mock.callCount(),0);
+});
 
 test('analysis route resolves displayed RSS ID from server snapshot, never trusts client news text',async t=>{
   t.mock.method(analysisRequestGuard,'check',async()=>null);

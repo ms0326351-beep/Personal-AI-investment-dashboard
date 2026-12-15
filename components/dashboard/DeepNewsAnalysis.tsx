@@ -1,3 +1,5 @@
+import type { News0050Impact } from '@/lib/calculations/news0050Impact';
+import { money } from '@/lib/utils/formatters';
 import Link from 'next/link';
 import type { HoldingImpact, MarketImpactAnalysis, PortfolioImpactAnalysis, WatchFactor } from '@/lib/types/newsAnalysis';
 import { displayScenarios, displayWatchFactors, portfolioRelationshipLabel } from '@/lib/utils/newsAnalysisPresentation';
@@ -10,13 +12,13 @@ const eventLabels={earnings:'財報','monetary-policy':'貨幣政策','trade-pol
 const stages={event:'新聞事件',macro:'總體變數',industry:'產業',security:'公司／ETF'};
 const factorTypes={market:'市場',macro:'總體',company:'公司',industry:'產業',policy:'政策',commodity:'商品',currency:'匯率',rate:'利率'};
 
-export function InvestmentSummary({market,portfolio}:{market:MarketImpactAnalysis;portfolio:PortfolioImpactAnalysis|null}) {
+export function InvestmentSummary({market,portfolio,via0050}:{via0050?:boolean;market:MarketImpactAnalysis;portfolio:PortfolioImpactAnalysis|null}) {
   return <section className="news-ai-card news-ai-overview" aria-label="AI 投資影響摘要">
     <h4>AI 投資影響摘要</h4>
     <dl className="news-ai-summary-metrics">
       <div><dt>市場方向</dt><dd><span className={`impact-${market.impactDirection}`}>{marketDirections[market.impactDirection]}</span></dd></div>
       <div><dt>影響程度</dt><dd>{levels[market.impactLevel]}</dd></div>
-      <div><dt>我的持股關聯</dt><dd>{portfolioRelationshipLabel(portfolio)}</dd></div>
+      <div><dt>我的持股關聯</dt><dd>{via0050 && !portfolio?.affectedHoldings.length ? '間接相關（透過 0050）' : portfolioRelationshipLabel(portfolio)}</dd></div>
     </dl>
     <p className="news-ai-key-conclusion">{market.conclusion}</p>
     <p className="news-ai-secondary">{market.eventHorizon?`主要影響期間：${horizonLabels[market.eventHorizon]} · `:''}事件影響判斷，非價格預測。關聯類型不代表持倉比重。</p>
@@ -65,7 +67,21 @@ export function DeepImpactChain({market,holdings}:{market:MarketImpactAnalysis;h
   </section>;
 }
 
-export function PortfolioOverview({portfolio}:{portfolio:PortfolioImpactAnalysis|null}) {
+function Indirect0050({impact,price}:{impact:NonNullable<News0050Impact>;price?:number}) {
+  const value=price && Number.isFinite(price) && price>0 ? price*impact.shares : null;
+  return <section className="news-ai-holding">
+    <h5>透過 0050 的間接影響</h5>
+    <p>持有 0050 共 {impact.shares.toLocaleString('zh-TW',{maximumSignificantDigits:15})} 股</p>
+    {impact.matches.map(({ticker,name,fraction})=><p key={ticker}>
+      {name} {ticker} 佔 0050 {(fraction*100).toFixed(2)}%
+      {value!==null && Number.isFinite(value) && <span> · 估算間接曝險金額 {money(value*fraction)}</span>}
+    </p>)}
+    <p className="news-ai-secondary">成分股資料：元大投信，{impact.asOfDate}，僅前 10 大（約 79.24%）</p>
+    {impact.stale && <p role="status"><strong>成分股資料可能已過期，請更新</strong></p>}
+  </section>;
+}
+
+export function PortfolioOverview({portfolio,indirect0050,price0050}:{indirect0050?:News0050Impact;price0050?:number;portfolio:PortfolioImpactAnalysis|null}) {
   const holdings=portfolio?.holdingImpacts ?? [];
   const visible=holdings.slice(0,2);
   return <section className="news-ai-card news-ai-portfolio" aria-label="我的投資組合影響"><h4>我的投資組合影響</h4>
@@ -73,11 +89,12 @@ export function PortfolioOverview({portfolio}:{portfolio:PortfolioImpactAnalysis
       <h5><Link prefetch={false} href={`/stock/${encodeURIComponent(h.symbol)}`}>{h.symbol} {h.name}</Link></h5>
       <div className="news-ai-metrics"><span>{h.relationship==='direct'?'直接關聯':'間接關聯（推論）'}</span><span>{directions[h.impactDirection]}</span><span>影響程度：{levels[h.impactLevel]}</span></div>
       <p className="news-ai-brief-reason"><strong>原因：</strong>{h.reason}</p><TransmissionPath steps={h.transmissionPath}/>
-    </article>)}</div>:<>
+    </article>)}</div>:indirect0050 && portfolio?.portfolioRelevance==='none' ? null : <>
       <p>目前沒有足夠資料確認直接影響</p>
       <p className="news-ai-secondary">{portfolio?.portfolioConclusion || '目前沒有可用的持股關聯分析。'}</p>
       {portfolio && !portfolio.holdingImpacts && !!portfolio.affectedHoldings.length && <p className="news-ai-secondary">舊版分析涉及 {Array.from(new Set(portfolio.affectedHoldings.map(h=>h.symbol))).join('、')}，未提供逐檔傳導資料，不補推個別影響。</p>}
     </>}
+    {indirect0050 && <Indirect0050 impact={indirect0050} price={price0050}/>}
     {holdings.length>2 && <p className="news-ai-secondary">另有 {holdings.length-2} 檔相關持股，請展開下方「查看完整深度分析」。</p>}
   </section>;
 }

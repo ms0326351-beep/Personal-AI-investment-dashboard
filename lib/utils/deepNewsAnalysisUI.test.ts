@@ -5,6 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { NewsAIAnalysisContent, NewsAIAnalysisPanel, requestPersonalAnalysis } from '../../components/dashboard/NewsAIAnalysisPanel';
 import { deepFixture, directFixture, indirectFixture } from './deepNewsAnalysis.fixture';
 import { PERSONAL_INVESTMENT_KEY } from '../services/personalInvestmentRepository';
+import { computeNews0050Impact } from '../calculations/news0050Impact';
+import { yuanta0050 } from '../data/yuanta0050';
 import { isNewsAIResponse } from './newsAnalysisValidation';
 import type { NewsAIAnalysis } from '../types/newsAnalysis';
 
@@ -21,6 +23,61 @@ const localStore=(holdings=[localHolding],watchlist:string[]=[])=>()=>({
   setItem(){throw Error('analysis must not change storage');},
 });
 const serverAnalysis={...result,market:{...result.market!,securityImpacts:[directFixture,indirectFixture]}};
+
+const lots0050=[{...localHolding,symbol:'0050',shares:60},{...localHolding,id:'second-lot',symbol:'0050',shares:40}];
+const tsmcMarket={...serverAnalysis.market,explicitlyMentionedSymbols:['2330'],inferredSymbols:[],securityImpacts:[]};
+
+test('0050 aggregates lots and renders TSMC once, with only a public news POST',async t=>{
+  const network=t.mock.method(globalThis,'fetch',async()=>Response.json({...result,market:tsmcMarket}));
+  const panel=await requestPersonalAnalysis(result.newsId,false,localStore(lots0050));
+  const html=renderToStaticMarkup(createElement(NewsAIAnalysisContent,{...panel,price0050:100}));
+  assert.match(html,/我的持股關聯<\/dt><dd>間接相關（透過 0050）/);
+  assert.doesNotMatch(html,/未確認持股關聯|曝險路徑|目前沒有足夠依據連結/);
+  assert.match(html,/透過 0050 的間接影響/);
+  assert.match(html,/持有 0050 共 100 股/);
+  assert.match(html,/台積電 2330 佔 0050 59\.92%/);
+  assert.match(html,/估算間接曝險金額 NT\$ 5,992/);
+  assert.match(html,/成分股資料：元大投信，2026-12-14，僅前 10 大（約 79\.24%）/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(NewsAIAnalysisContent,panel)),/估算間接曝險金額/);
+  assert.equal(network.mock.callCount(),1);
+  const [url,init]=network.mock.calls[0].arguments;
+  assert.equal(url,'/api/news/rss-deep-ui/analysis');
+  assert.deepEqual(init,{method:'POST',headers:{'X-News-Analysis-Request':'1'},signal:init?.signal});
+});
+
+test('0050 requires both a held position and a matching constituent',async t=>{
+  const market={...serverAnalysis.market,inferredSymbols:[],securityImpacts:[directFixture]};
+  const network=t.mock.method(globalThis,'fetch',async()=>Response.json({...result,market}));
+  const unrelated=await requestPersonalAnalysis(result.newsId,false,localStore(lots0050));
+  network.mock.mockImplementation(async()=>Response.json({...result,market:tsmcMarket}));
+  const watched=await requestPersonalAnalysis(result.newsId,false,localStore([localHolding],['0050']));
+  for(const panel of [unrelated,watched]) {
+    assert.equal(panel.indirect0050,null);
+    assert.doesNotMatch(renderToStaticMarkup(createElement(NewsAIAnalysisContent,panel)),/透過 0050/);
+  }
+});
+
+test('0050 matches inferred and non-low security impacts once and preserves direct holdings',async t=>{
+  const market={...serverAnalysis.market,securityImpacts:[directFixture,indirectFixture,
+    {...directFixture,symbol:'2454'},{...directFixture,symbol:'2308',confidence:'low'}]};
+  t.mock.method(globalThis,'fetch',async()=>Response.json({...result,market}));
+  const panel=await requestPersonalAnalysis(result.newsId,false,localStore([...lots0050,{...localHolding,id:'direct'}]));
+  assert.deepEqual(panel.indirect0050?.matches.map(m=>m.ticker),['2330','2454']);
+  const html=renderToStaticMarkup(createElement(NewsAIAnalysisContent,panel));
+  assert.match(html,/我的持股關聯<\/dt><dd>直接相關/);
+  assert.match(html,/聯發科 2454 佔 0050 6\.08%/);
+});
+
+test('0050 displays stale warning only after 45 Taipei calendar days and keeps original NAV weights',()=>{
+  assert.equal(yuanta0050.holdings.length,10);
+  assert.equal(yuanta0050.holdings.reduce((sum,h)=>sum+Math.round(h.weight!*100),0),7924);
+  for(const [date,expired] of [['2027-01-28T23:59:59+08:00',false],['2027-01-29T00:00:00+08:00',true]] as const) {
+    const indirect0050=computeNews0050Impact(tsmcMarket,lots0050,Date.parse(date));
+    const html=renderToStaticMarkup(createElement(NewsAIAnalysisContent,{result,indirect0050}));
+    assert.equal(html.includes('成分股資料可能已過期，請更新'),expired);
+    assert.match(html,/台積電 2330 佔 0050 59\.92%/);
+  }
+});
 
 test('personal analysis replaces the server demo with NVDA and sends only the news request',async t=>{
   const network=t.mock.method(globalThis,'fetch',async()=>Response.json(serverAnalysis));

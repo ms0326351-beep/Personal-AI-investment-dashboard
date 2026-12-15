@@ -8,10 +8,10 @@ import { FxStatus } from '../../components/ui/FxStatus';
 import { NewsList } from '../../components/ui/common';
 import type { NewsItem } from '../types';
 const news:NewsItem={id:'rss-detail',title:'<script>alert(1)</script>',summary:'<img src=x onerror=alert(1)>',source:'Fixture',url:'https://example.com/article',origin:'rss',publishedAt:'2026-10-06T00:00:00Z',relatedSymbols:[]};
-test('news detail escapes source text, states summary scope and demo positions, AI remains closed',async t=>{
+test('news detail escapes source text, states summary scope and local portfolio calculation, AI remains closed',async t=>{
   t.mock.method(newsItemSnapshots,'find',async()=>news);
   const html=renderToStaticMarkup(await NewsDetail({params:Promise.resolve({id:news.id})}));
-  assert.match(html,/未取得完整原文/);assert.match(html,/Demo \/ Sample/);assert.match(html,/noopener noreferrer/);
+  assert.match(html,/未取得完整原文/);assert.match(html,/持股與觀察清單的關聯僅在此瀏覽器計算/);assert.match(html,/noopener noreferrer/);
   assert.match(html,/&lt;script&gt;/);assert.doesNotMatch(html,/<script>|<img src=x|<details[^>]*open/);
 });
 test('news list exposes detail deep link while keeping external headline and sample labels',()=>{

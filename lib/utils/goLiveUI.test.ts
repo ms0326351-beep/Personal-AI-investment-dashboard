@@ -7,6 +7,16 @@ import { newsItemSnapshots } from '../services/news/newsItemSnapshots';
 import { FxStatus } from '../../components/ui/FxStatus';
 import { NewsList } from '../../components/ui/common';
 import type { NewsItem } from '../types';
+import { money, price } from './formatters';
+
+test('per-share prices retain cents while TWD totals round to whole dollars',()=>{
+  assert.equal(price(84.8,'TWD'),'NT$ 84.80');
+  assert.equal(price(102.28,'TWD'),'NT$ 102.28');
+  assert.equal(price(84.8,'USD'),'US$ 84.80');
+  assert.equal(money(10228.8,'TWD'),'NT$ 10,229');
+  assert.equal(money(10228.8,'USD'),'US$ 10,228.80');
+});
+
 const news:NewsItem={id:'rss-detail',title:'<script>alert(1)</script>',summary:'<img src=x onerror=alert(1)>',source:'Fixture',url:'https://example.com/article',origin:'rss',publishedAt:'2026-10-06T00:00:00Z',relatedSymbols:[]};
 test('news detail escapes source text, states summary scope and local portfolio calculation, AI remains closed',async t=>{
   t.mock.method(newsItemSnapshots,'find',async()=>news);

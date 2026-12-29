@@ -5,7 +5,7 @@ import Link from 'next/link';
 import type { Holding, Security } from '@/lib/types';
 import type { FxSnapshot } from '@/lib/types/fx';
 import { calculatePortfolio } from '@/lib/calculations/portfolioMath';
-import { money, number } from '@/lib/utils/formatters';
+import { money, number, price } from '@/lib/utils/formatters';
 import { MarketStatus } from '@/components/ui/MarketStatus';
 import { FxStatus } from '@/components/ui/FxStatus';
 import { PersonalInvestmentProvider, usePersonalInvestment } from './PersonalInvestmentProvider';
@@ -114,9 +114,9 @@ function PortfolioEditor({ securities, fx }: { securities: Security[]; fx: FxSna
           return <tr key={h.id}>
             <td><Link className="text-link" prefetch={false} href={'/stock/' + encodeURIComponent(h.symbol)}>{h.symbol}</Link><small className="table-name">{security?.name ?? '標的暫不可用'}</small></td>
             <td>{formatShares(h.shares)}</td>
-            <td>{security ? money(h.avgCost, security.currency) : String(h.avgCost) + '（幣別待確認）'}</td>
+            <td>{security ? price(h.avgCost, security.currency) : number(h.avgCost, 2) + '（幣別待確認）'}</td>
             <td>{h.buyDate}</td>
-            <td>{security ? <>{Number.isFinite(security.price) ? money(security.price, security.currency) : '報價不可用'}<MarketStatus data={security} /></> : '報價不可用'}</td>
+            <td>{security ? <>{Number.isFinite(security.price) ? price(security.price, security.currency) : '報價不可用'}<MarketStatus data={security} /></> : '報價不可用'}</td>
             <td>{row ? money(row.value, row.security.currency) : '不可估值'}</td>
             <td className={row ? (row.profit >= 0 ? 'up' : 'down') : 'muted'}>{row ? money(row.profit, row.security.currency) : '不可估值'}</td>
             <td>{row ? (row.cost > 0 ? number(row.returnRate, 2) + '%' : '不適用（無成本基準）') : '不可估值'}</td>
@@ -187,8 +187,8 @@ function PortfolioSummary({ securities, fx }: { securities: Security[]; fx: FxSn
         <tbody>{rows.map(({ holding, metadata, quote, cost, value, profit }) => <tr key={holding.id}>
           <td><Link className="text-link" prefetch={false} href={'/stock/' + encodeURIComponent(holding.symbol)}>{holding.symbol}</Link><small className="table-name">{metadata?.name ?? '商品資料暫不可用'}</small></td>
           <td>{formatShares(holding.shares)}</td>
-          <td>{metadata ? money(holding.avgCost, metadata.currency) : String(holding.avgCost) + '（幣別待確認）'}</td>
-          <td>{quote ? <>{ready && value !== null ? money(quote.price, quote.currency) : '公開報價暫不可用／狀態待確認'}<MarketStatus data={quote} /></> : '缺少報價；持股仍保留'}</td>
+          <td>{metadata ? price(holding.avgCost, metadata.currency) : number(holding.avgCost, 2) + '（幣別待確認）'}</td>
+          <td>{quote ? <>{ready && value !== null ? price(quote.price, quote.currency) : '公開報價暫不可用／狀態待確認'}<MarketStatus data={quote} /></> : '缺少報價；持股仍保留'}</td>
           <td>{ready && value !== null && metadata ? money(value, metadata.currency) : '不可估值'}</td>
           <td className={ready && profit !== null ? (profit >= 0 ? 'up' : 'down') : 'muted'}>{ready && profit !== null && metadata ? money(profit, metadata.currency) : '不可估值'}</td>
           <td>{ready && profit !== null ? (cost > 0 && Number.isFinite(profit / cost * 100) ? number(profit / cost * 100, 2) + '%' : cost === 0 ? '不適用（無成本基準）' : '不可計算') : '不可估值'}</td>

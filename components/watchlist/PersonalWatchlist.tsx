@@ -26,7 +26,7 @@ function WatchlistEditor({ securities }: { securities: Security[] }) {
         <label style={{ display: 'grid', gap: 6, minWidth: 0, maxWidth: '100%' }}>標的
           <select required value={symbol} onChange={event => setSymbol(event.target.value)} style={{ maxWidth: '100%' }}>
             <option value="">請選擇</option>
-            {securities.map(s => <option key={s.symbol} value={s.symbol}>{s.symbol} · {s.name}</option>)}
+            {securities.filter(s => s.symbol !== '^TWII').map(s => <option key={s.symbol} value={s.symbol}>{s.symbol} · {s.name}</option>)}
           </select>
         </label>
         <button type="submit">加入個人觀察清單</button>

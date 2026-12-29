@@ -29,7 +29,7 @@ export function PersonalInvestmentNotice() {
   }
   return <aside aria-label="本機個人資料與備份" style={{ marginBottom: 20, overflowWrap: 'anywhere' }}>
     <p className="muted">個人資料只保存在此瀏覽器，不自動跨裝置同步，也不會上傳持股。清除網站資料或更換網站網址可能遺失資料，建議定期匯出備份。這不是加密儲存或雲端備份。</p>
-    <p className="muted">Dashboard「我的投組摘要」讀取此瀏覽器的個人持股，Demo / Sample 示範區仍獨立展示。新聞 AI、人物、ETF／SEC 與進階關係分析尚未完整連接這份個人資料；不可把示範研究當成個人分析。</p>
+    <p className="muted">「我的投組摘要」使用個人持股，示範投組另行顯示。新聞 AI 在此瀏覽器比對個人持股與觀察清單，持有 0050 時也會比對前 10 大成分股。人物、SEC、完整 ETF 透視與進階關係分析尚未連接個人資料。</p>
     {state.status === 'loading' && <p role="status">正在讀取本機資料，尚未允許保存…</p>}
     {state.message && <p role="alert">{state.message}</p>}
     {notice && <p role={notice.ok ? 'status' : 'alert'}>{notice.message}</p>}

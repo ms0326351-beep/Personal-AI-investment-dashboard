@@ -46,20 +46,36 @@ export function invalidSchemaPaths(value:unknown, definition:object, path=''):st
     return value.flatMap((v,i)=>invalidSchemaPaths(v,schema.items!,`${path}[${i}]`));
   return [path || '$'];
 }
-export function tradingInstructionPaths(value:unknown):string[] {
+export const OUTPUT_GUARD_MESSAGE='此新聞含有交易建議字眼，系統不提供分析';
+export type QuoteSource = {title:string;summary:string};
+
+// Only mask a verbatim quote for the guard. Keep the original for schema and evidence checks.
+function guardedImpact(value:unknown,source?:QuoteSource) {
+  if(!source || !value || typeof value!=='object' || Array.isArray(value)) return value;
+  const {evidenceQuote,...analysis}=value as Record<string,unknown>;
+  if(typeof evidenceQuote==='string' && evidenceQuote.length &&
+    (source.title.slice(0,500).includes(evidenceQuote) || source.summary.slice(0,400).includes(evidenceQuote))) return analysis;
+  return value;
+}
+
+export function tradingInstructionPaths(value:unknown,source?:QuoteSource):string[] {
   if(!value || typeof value!=='object') return [];
   const v=value as Record<string,unknown>;
-  return [...Object.keys(deepAnalysisProperties),'conclusion','reasoning'].filter(k=>v[k]!==undefined && containsTradingInstruction(v[k]));
+  return [...Object.keys(deepAnalysisProperties),'conclusion','reasoning'].filter(k=>{
+    const field=v[k];
+    return field!==undefined && containsTradingInstruction(k==='securityImpacts' && Array.isArray(field)
+      ? field.map(impact=>guardedImpact(impact,source)) : field);
+  });
 }
 /** Conservative output guard; semantic accuracy still needs human review. */
 export function containsTradingInstruction(value:unknown):boolean {
   const content=typeof value==='string'?value:JSON.stringify(value);
   return /買進|買入|賣出|加碼|減碼|目標價|保證獲利|一定(?:會)?(?:上漲|下跌)|\b(?:buy|sell|overweight|underweight)\b|price\s+target/i.test(content);
 }
-export function isSecurityImpact(value:unknown):value is SecurityImpact {
-  return matches(value,security as Schema) && !containsTradingInstruction(value);
+export function isSecurityImpact(value:unknown,source?:QuoteSource):value is SecurityImpact {
+  return matches(value,security as Schema) && !containsTradingInstruction(guardedImpact(value,source));
 }
-export function isDeepMarketImpact(value:unknown):value is DeepMarketImpact {
+export function isDeepMarketImpact(value:unknown,source?:QuoteSource):value is DeepMarketImpact {
   if(!value || typeof value!=='object') return false;
   const v=value as Record<string,unknown>;
   if(!Object.entries(deepAnalysisProperties).every(([k,s])=>matches(v[k],s as Schema))) return false;
@@ -67,6 +83,6 @@ export function isDeepMarketImpact(value:unknown):value is DeepMarketImpact {
   const order=['event','macro','industry','security'];
   return chain[0].stage==='event' && chain.every((n,i)=>!i || order.indexOf(n.stage)>=order.indexOf(chain[i-1].stage))
     && new Set((v.securityImpacts as SecurityImpact[]).map(s=>s.symbol)).size===(v.securityImpacts as SecurityImpact[]).length
-    && !containsTradingInstruction(Object.fromEntries(Object.keys(deepAnalysisProperties).map(k=>[k,v[k]])));
+    && tradingInstructionPaths(v,source).length===0;
 }
 export function hasDeepFields(value:Record<string,unknown>) { return Object.keys(deepAnalysisProperties).some(k=>k in value); }

@@ -3,7 +3,7 @@ import type { NewsItem } from '../../types';
 import type { MarketImpactAnalysis } from '../../types/newsAnalysis';
 import { NEWS_TOPICS } from '../../data/newsTopics';
 import { IMPACT_DIRECTIONS, IMPACT_LEVELS, NEWS_EVENT_TYPES, isMarketImpact } from '../../utils/newsAnalysisValidation';
-import { deepAnalysisProperties, isDeepMarketImpact, invalidSchemaPaths, tradingInstructionPaths } from '../../utils/deepNewsAnalysis';
+import { OUTPUT_GUARD_MESSAGE, deepAnalysisProperties, isDeepMarketImpact, invalidSchemaPaths, tradingInstructionPaths } from '../../utils/deepNewsAnalysis';
 import { NewsAnalysisError, classifyAnalysisError, providerHttpError } from './newsAnalysisError';
 import { supportedSecurityImpacts } from '../../utils/newsImpactEvidence';
 import { newsSecurityContext, supplyChainLinks } from '../../data/newsSecurityContext';
@@ -18,12 +18,12 @@ const unique = (values: string[]) => [...new Set(values)];
 const subset = (values: string[], allowed: string[]) => unique(values.filter(v=>allowed.includes(v)));
 
 export function constrainMarketImpact(value: unknown, item: NewsItem, tracked: string[]): MarketImpactAnalysis {
-  if (!isMarketImpact(value)) throw new Error('Invalid news analysis output');
+  if (!isMarketImpact(value,item)) throw new Error('Invalid news analysis output');
   const explicit=subset(value.explicitlyMentionedSymbols,item.relatedSymbols);
   const inferred=subset(value.inferredSymbols,tracked).filter(s=>!explicit.includes(s));
   const securityImpacts=value.securityImpacts ? supportedSecurityImpacts({...value,explicitlyMentionedSymbols:explicit,inferredSymbols:inferred},item,tracked) : undefined;
   return {
-    ...(isDeepMarketImpact(value) ? Object.fromEntries(Object.keys(deepAnalysisProperties).map(k=>[k,value[k as keyof MarketImpactAnalysis]])) : {}),
+    ...(isDeepMarketImpact(value,item) ? Object.fromEntries(Object.keys(deepAnalysisProperties).map(k=>[k,value[k as keyof MarketImpactAnalysis]])) : {}),
     ...(securityImpacts ? {securityImpacts} : {}),
     ...(value.impactChain ? {impactChain:value.impactChain.map(node=>constrainClaimBasis(node,item))} : {}),
     explicitlyMentionedSymbols:explicit,
@@ -97,10 +97,10 @@ function createNewsAnalysisExecution(options:NewsAnalysisProviderOptions) {
         if(choice?.message?.refusal) throw new NewsAnalysisError('refusal','AI 服務無法分析這則新聞，原始新聞仍可閱讀',response.status);
         if(choice?.finish_reason!=='stop' || typeof choice?.message?.content!=='string') throw new NewsAnalysisError('incomplete_output','AI 分析回應未完成，請稍後重試',response.status);
         const parsed:unknown=JSON.parse(choice.message.content);
-        if(!isDeepMarketImpact(parsed) || !isMarketImpact(parsed)) {
+        if(!isDeepMarketImpact(parsed,item) || !isMarketImpact(parsed,item)) {
           const fields=invalidSchemaPaths(parsed,{type:'object',properties,required:Object.keys(properties)});
-          const policyFields=tradingInstructionPaths(parsed);
-          throw new NewsAnalysisError(policyFields.length?'output_guard':'validation',policyFields.length?'AI 回應未通過交易建議安全檢查，請重試分析':'AI 回應未通過資料驗證，請重試分析',response.status,
+          const policyFields=tradingInstructionPaths(parsed,item);
+          throw new NewsAnalysisError(policyFields.length?'output_guard':'validation',policyFields.length?OUTPUT_GUARD_MESSAGE:'AI 回應未通過資料驗證，請重試分析',response.status,
             policyFields.length?policyFields:fields.length?fields:['impactChain/securityImpacts']);
         }
         const analysis=constrainMarketImpact(parsed,{...item,relatedPersonIds:persons.map(p=>p.id)},allTrackedSymbols);

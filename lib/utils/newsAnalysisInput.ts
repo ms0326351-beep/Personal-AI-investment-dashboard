@@ -16,6 +16,12 @@ export function selectNewsAnalysisInput(item:NewsItem):{item:NewsItem;basis:News
   return {item:{...item,title,summary:selected?.[1]?.trim().slice(0,400) ?? ''},basis:selected?.[0] ?? 'title-only'};
 }
 
+/** Mirror the provider input for local response validation, without sending text in the POST. */
+export function newsQuoteSource(news:NewsItem) {
+  const input=selectNewsAnalysisInput(news);
+  return input ? {title:input.item.title.slice(0,500),summary:input.item.summary} : undefined;
+}
+
 export function newsInputNotice(basis?:NewsInputBasis):string {
   if(basis==='article-excerpt') return '依已取得的原文節錄分析，未使用完整文章全部內容';
   if(basis==='rss-content') return '依 RSS 提供的內容節錄分析，未確認為完整原文';

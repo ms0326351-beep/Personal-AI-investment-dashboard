@@ -9,14 +9,19 @@ import Link from 'next/link';
 import type { NewsAIAnalysis } from '@/lib/types/newsAnalysis';
 import { peopleRegistry } from '@/lib/data/peopleRegistry';
 import { isNewsAIResponse } from '@/lib/utils/newsAnalysisValidation';
+import { OUTPUT_GUARD_MESSAGE, type QuoteSource } from '@/lib/utils/deepNewsAnalysis';
 import { newsInputNotice } from '@/lib/utils/newsAnalysisInput';
 import { AnalysisLimitations, DeepEventSummary, DeepImpactChain, DeepScenarios, InvestmentSummary, PortfolioOverview, WatchFactors } from './DeepNewsAnalysis';
 
 // Share only pending requests (e.g. the same news in the top and full lists).
 // Each panel retains its own result; a new request recomputes current holdings.
 const pending=new Map<string,Promise<NewsAIAnalysis>>();
-export async function requestAnalysis(newsId:string,retry=false):Promise<NewsAIAnalysis> {
-  const existing=pending.get(newsId); if(existing) return existing;
+export async function requestAnalysis(newsId:string,retry=false,source?:QuoteSource):Promise<NewsAIAnalysis> {
+  const existing=pending.get(newsId); if(existing) {
+    const shared=await existing;
+    if(!isNewsAIResponse(shared,source)) throw new Error('Invalid analysis response');
+    return shared;
+  }
   const request=(async():Promise<NewsAIAnalysis>=>{
     const response=await fetch(`/api/news/${encodeURIComponent(newsId)}/analysis`,{method:'POST',headers:{'X-News-Analysis-Request':'1',...(retry?{'X-News-Analysis-Retry':'1'}:{})},signal:AbortSignal.timeout(45000)});
     if(!response.ok) {
@@ -34,7 +39,7 @@ export async function requestAnalysis(newsId:string,retry=false):Promise<NewsAIA
         ...(Number.isFinite(retryAfter)&&retryAfter>0&&retryAfter<=120?{retryAt:new Date(Date.now()+retryAfter*1000).toISOString()}:{}),};
     }
     const result:unknown=await response.json();
-    if(!isNewsAIResponse(result) || result.newsId!==newsId) throw new Error('Invalid analysis response');
+    if(!isNewsAIResponse(result,source) || result.newsId!==newsId) throw new Error('Invalid analysis response');
     return result;
   })();
   pending.set(newsId,request);
@@ -43,8 +48,8 @@ export async function requestAnalysis(newsId:string,retry=false):Promise<NewsAIA
 type PanelAnalysis = {result:NewsAIAnalysis|null; personalStatus?:'empty'|'error'; indirect0050?:News0050Impact};
 
 // Only the public analysis is shared. Read the browser snapshot after the request completes.
-export async function requestPersonalAnalysis(newsId:string,retry=false,storage:()=>PersonalStorage=()=>window.localStorage):Promise<PanelAnalysis> {
-  const result=await requestAnalysis(newsId,retry);
+export async function requestPersonalAnalysis(newsId:string,retry=false,storage:()=>PersonalStorage=()=>window.localStorage,source?:QuoteSource):Promise<PanelAnalysis> {
+  const result=await requestAnalysis(newsId,retry,source);
   if(result.status!=='ok' || !result.market) return {result};
   const repo=createPersonalInvestmentRepository(storage,securities.map(s=>s.symbol));
   if(!repo.load().ok) return {result:{...result,portfolio:null},personalStatus:'error'};
@@ -57,7 +62,7 @@ export async function requestPersonalAnalysis(newsId:string,retry=false,storage:
 function SymbolTags({symbols,inferred=false}:{symbols:string[];inferred?:boolean}) {
   return <div className={`news-ai-tags ${inferred?'news-ai-inferred':''}`}>{symbols.map(s=><Link key={s} href={`/stock/${encodeURIComponent(s)}`}>{inferred?'AI 推論：':''}{s}</Link>)}</div>;
 }
-export function NewsAIAnalysisPanel({newsId,price0050}:{newsId:string;price0050?:number}) {
+export function NewsAIAnalysisPanel({newsId,price0050,source}:{newsId:string;source?:QuoteSource;price0050?:number}) {
   const started=useRef(false);
   const busy=useRef(false);
   const [loading,setLoading]=useState(false);
@@ -67,7 +72,7 @@ export function NewsAIAnalysisPanel({newsId,price0050}:{newsId:string;price0050?
     // Guard immediately, before React renders the disabled retry button.
     if(busy.current) return;
     busy.current=true; started.current=true; setLoading(true); setFailed(false);
-    try {setAnalysis(await requestPersonalAnalysis(newsId,retry))} catch {setFailed(true)} finally {busy.current=false; setLoading(false)}
+    try {setAnalysis(await requestPersonalAnalysis(newsId,retry,undefined,source))} catch {setFailed(true)} finally {busy.current=false; setLoading(false)}
   }
   return <details className="news-ai-panel" onToggle={event=>{
     if(event.target===event.currentTarget && event.currentTarget.open) {
@@ -81,8 +86,10 @@ export function NewsAIAnalysisPanel({newsId,price0050}:{newsId:string;price0050?
 
 export function NewsAIAnalysisContent({result,personalStatus,indirect0050,price0050,loading=false,failed=false,onRetry,intelligence}:PanelAnalysis & {price0050?:number;loading?:boolean;failed?:boolean;onRetry?:()=>void;intelligence?:ReactNode}) {
   const paused=result?.status==='unavailable' && result.errorCode==='ai_paused';
+  const guarded=result?.status==='unavailable' && result.errorCode==='output_guard';
+  const retryable=!paused && !guarded;
   const [clock,setClock]=useState(()=>Date.now());
-  const retryAt=paused?NaN:Date.parse(result?.retryAt ?? '');
+  const retryAt=!retryable?NaN:Date.parse(result?.retryAt ?? '');
   const remaining=Number.isFinite(retryAt)?Math.max(0,Math.ceil((retryAt-clock)/1000)):0;
   useEffect(()=>{
     if(!Number.isFinite(retryAt)) return;
@@ -95,10 +102,11 @@ export function NewsAIAnalysisContent({result,personalStatus,indirect0050,price0
   return <div className="news-ai-content" aria-live="polite" aria-busy={loading}>
       <p className="news-ai-notice">AI 分析，非投資建議</p>
       {loading && <p role="status">分析中…</p>}
+      {guarded && <p role="status">{OUTPUT_GUARD_MESSAGE}</p>}
       {paused && <p role="status">AI 分析目前暫停；原始新聞仍可正常閱讀。</p>}
-      {!paused && (failed || result?.status==='unavailable') && <p role="status">暫時無法分析：{failed?'連線失敗或等待逾時，請稍後按「重試」。原始新聞仍可閱讀。':result?.unavailableReason}</p>}
-      {!paused && (failed || result?.status==='unavailable') && onRetry && <button type="button" className="text-link" disabled={loading || remaining>0} onClick={onRetry}>重試 AI 分析</button>}
-      {!paused && result?.status==='unavailable' && <p className="news-ai-notice">{remaining>0?`請於 ${remaining} 秒後重試。`:'重試會重新嘗試分析；成功結果仍使用快取。'}每日上限仍適用。{result.errorCode && `（${result.errorCode}）`}</p>}
+      {retryable && (failed || result?.status==='unavailable') && <p role="status">暫時無法分析：{failed?'連線失敗或等待逾時，請稍後按「重試」。原始新聞仍可閱讀。':result?.unavailableReason}</p>}
+      {retryable && (failed || result?.status==='unavailable') && onRetry && <button type="button" className="text-link" disabled={loading || remaining>0} onClick={onRetry}>重試 AI 分析</button>}
+      {retryable && result?.status==='unavailable' && <p className="news-ai-notice">{remaining>0?`請於 ${remaining} 秒後重試。`:'重試會重新嘗試分析；成功結果仍使用快取。'}每日上限仍適用。{result.errorCode && `（${result.errorCode}）`}</p>}
       {market && <>
         <p className="news-ai-notice" role="note">{newsInputNotice(result?.inputBasis)}</p>
         <InvestmentSummary via0050={!!indirect0050} market={market} portfolio={portfolio}/>

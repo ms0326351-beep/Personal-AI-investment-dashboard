@@ -4,6 +4,7 @@ import { ArrowUpRight } from 'lucide-react';
 import { number, percent } from '@/lib/utils/formatters';
 import type { Security, NewsItem } from '@/lib/types';
 import { peopleRegistry } from '@/lib/data/peopleRegistry';
+import { newsQuoteSource } from '@/lib/utils/newsAnalysisInput';
 import { NewsAIAnalysisPanel } from '@/components/dashboard/NewsAIAnalysisPanel';
 export function Change({value}:{value:number}){return <span className={value>0?'up':value<0?'down':'muted'}>{percent(value)}</span>}
 export function Card({title,eyebrow,children,href,linkLabel='查看全部',className=''}:{title:string;eyebrow?:string;children:React.ReactNode;href?:string;linkLabel?:string;className?:string}){return <section className={`card ${className}`}><div className="card-heading"><div>{eyebrow&&<p className="eyebrow">{eyebrow}</p>}<h2>{title}</h2></div>{href&&<Link className="text-link" href={href}>{linkLabel}<ArrowUpRight size={15}/></Link>}</div>{children}</section>}
@@ -29,7 +30,7 @@ export function NewsList({items,price0050}:{items:NewsItem[];price0050?:number})
         {n.relatedSymbols.map(s=><Link href={`/stock/${encodeURIComponent(s)}`} key={s}>{s}</Link>)}
         {people.map(p=><Link href={`/people#${p.id}`} key={`person-${p.id}`}>人物：{p.name}（關聯待核對）</Link>)}
       </div>}
-      <NewsAIAnalysisPanel newsId={n.id} price0050={price0050}/>
+      <NewsAIAnalysisPanel source={newsQuoteSource(n)} newsId={n.id} price0050={price0050}/>
     </article>;
   })}</div>;
 }

@@ -31,6 +31,13 @@ test('loading and unavailable states retain disclaimer without empty result sect
     assert.match(html,/role="status"/);
   }
 });
+test('output_guard hides retry controls and older cached retry instructions',()=>{
+  const blocked:NewsAIAnalysis={...result,status:'unavailable',market:null,portfolio:null,
+    errorCode:'output_guard',unavailableReason:'請重試分析',retryAt:new Date(Date.now()+60000).toISOString()};
+  const html=renderToStaticMarkup(createElement(NewsAIAnalysisContent,{result:blocked,onRetry:()=>{}}));
+  assert.match(html,/此新聞含有交易建議字眼，系統不提供分析/);
+  assert.doesNotMatch(html,/重試|<button/);
+});
 test('malformed network responses are rejected before rendering',()=>{
   for(const value of [null,{},'error',{...result,market:null},{...result,portfolio:{affectedHoldings:null}},{...result,market:{...result.market,relatedPersonIds:null}},{...result,status:'unavailable',market:null,portfolio:null}]) assert.equal(isNewsAIResponse(value),false);
 });

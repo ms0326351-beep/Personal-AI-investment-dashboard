@@ -7,7 +7,7 @@ import { symbolAliases } from '../data/symbolAliases';
 import { computeNewsPortfolioImpact } from '../calculations/newsRelevance';
 import { createNewsAnalysisCache, newsAnalysisCache, buildCacheKey, requiresSharedAnalysisCoordination, AnalysisCoordinationUnavailableError } from './ai/newsAnalysisCache';
 import { newsAnalysisProvider, getNewsAIModel, constrainMarketImpact, createNewsAnalysisProviderWithProvenance } from './ai/newsAnalysisProvider';
-import { isDeepMarketImpact } from '../utils/deepNewsAnalysis';
+import { OUTPUT_GUARD_MESSAGE, isDeepMarketImpact } from '../utils/deepNewsAnalysis';
 import { classifyAnalysisError } from './ai/newsAnalysisError';
 import { selectNewsAnalysisInput, type NewsInputBasis } from '../utils/newsAnalysisInput';
 import type { NewsProviderProvenance } from '../utils/newsProviderProvenance';
@@ -17,6 +17,7 @@ export const NEWS_AI_DISCLAIMER='AI 分析，非投資建議；僅描述可能�
 export const NEWS_AI_UNAVAILABLE='AI 分析暫時無法使用，請稍後再試';
 const OK_TTL=14*86400;
 const FAILURE_TTL=15*60;
+const OUTPUT_GUARD_TTL=24*60*60;
 let warnedInvalidDailyLimit=false;
 export function getNewsAIDailyLimit() {
   const raw=process.env.NEWS_AI_DAILY_LIMIT?.trim();
@@ -116,18 +117,19 @@ function createNewsAnalysisServiceExecution(options:NewsAnalysisServiceOptions,p
     const cached=await safe(()=>cache.getCachedAnalysis(key),()=>fallback.getCachedAnalysis(key)) ?? await fallback.getCachedAnalysis(key);
     if (!cached || cached.newsId!==item.id || cached.schemaVersion!==schemaVersion || cached.modelVersion!==model) return null;
     if (cached.status==='unavailable' && cached.market===null && typeof cached.unavailableReason==='string') {
+      if(cached.errorCode==='output_guard') return {...cached,unavailableReason:OUTPUT_GUARD_MESSAGE,retryAt:undefined};
       const retryAt=Date.parse(cached.retryAt ?? '') || Date.parse(cached.analyzedAt)+30000;
       if(retry && cached.errorCode!=='daily_limit' && cached.unavailableReason!=='今日 AI 分析次數已達上限' && now()>=retryAt) return null;
       return cached;
     }
     if (cached.status==='ok') {
-      if(schemaVersion===NEWS_ANALYSIS_SCHEMA_VERSION && !isDeepMarketImpact(cached.market)) return null;
+      if(schemaVersion===NEWS_ANALYSIS_SCHEMA_VERSION && !isDeepMarketImpact(cached.market,item)) return null;
       try { return {...cached,market:constrainMarketImpact(cached.market,item,Object.keys(symbolAliases))}; } catch {return null;}
     }
     return null;
   }
   async function save(key:string,value:CachedNewsAnalysis) {
-    const ttl=value.status==='ok'?OK_TTL:FAILURE_TTL;
+    const ttl=value.status==='ok'?OK_TTL:value.errorCode==='output_guard'?OUTPUT_GUARD_TTL:FAILURE_TTL;
     // Extra memory copy also protects callers using a faulty/injected cache adapter.
     await fallback.setCachedAnalysis(key,value,ttl);
     await safe(()=>cache.setCachedAnalysis(key,value,ttl),async()=>{});
@@ -175,7 +177,7 @@ function createNewsAnalysisServiceExecution(options:NewsAnalysisServiceOptions,p
           ?await provenanceProvider.analyzeNewsWithProvenance(item,candidatePersons,tracked,model)
           :{analysis:await provider.analyzeNews(item,candidatePersons,tracked,model)};
         const market=constrainMarketImpact(providerResult.analysis,item,tracked);
-        if(schemaVersion===NEWS_ANALYSIS_SCHEMA_VERSION && !isDeepMarketImpact(market)) throw new Error('Incomplete deep analysis');
+        if(schemaVersion===NEWS_ANALYSIS_SCHEMA_VERSION && !isDeepMarketImpact(market,item)) throw new Error('Incomplete deep analysis');
         success=true;
         result={newsId:item.id,status:'ok',schemaVersion,modelVersion:model,market,disclaimer:NEWS_AI_DISCLAIMER,analyzedAt:new Date(now()).toISOString(),inputBasis};
         origin='provider';
@@ -186,7 +188,9 @@ function createNewsAnalysisServiceExecution(options:NewsAnalysisServiceOptions,p
       } catch(error) {
         const failure=classifyAnalysisError(error);
         console.warn('[news-ai] Analysis failed',JSON.stringify({newsId:item.id,code:failure.code,upstreamStatus:failure.httpStatus,fields:failure.fields}));
-        result={...unavailable(item.id,model,failure.userMessage),errorCode:failure.code,retryAt:new Date(now()+failure.retryDelaySeconds*1000).toISOString()};
+        result=failure.code==='output_guard'
+          ? {...unavailable(item.id,model,OUTPUT_GUARD_MESSAGE),errorCode:failure.code}
+          : {...unavailable(item.id,model,failure.userMessage),errorCode:failure.code,retryAt:new Date(now()+failure.retryDelaySeconds*1000).toISOString()};
       }
       await save(key,result);
       return paired(result,origin,providerProvenance,origin==='provider'?sourceContext:undefined);

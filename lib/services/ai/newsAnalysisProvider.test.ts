@@ -2,13 +2,32 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createNewsAnalysisProvider, getNewsAIModel, DEFAULT_NEWS_AI_MODEL } from './newsAnalysisProvider';
 import type { NewsItem } from '../../types';
-import { deepFixture } from '../../utils/deepNewsAnalysis.fixture';
+import { deepFixture, directFixture } from '../../utils/deepNewsAnalysis.fixture';
 import { NewsAnalysisError } from './newsAnalysisError';
 const item:NewsItem={id:'rss-test',title:'NVIDIA discusses AI',summary:'Jensen Huang discusses demand.',source:'Test RSS',publishedAt:'2026-09-14T00:00:00Z',relatedSymbols:['NVDA'],relatedPersonIds:['jensen-huang'],origin:'rss'};
 const people=[{id:'jensen-huang',name:'黃仁勳',title:'執行長',organization:'NVIDIA'}];
 const market={...deepFixture,impactChain:deepFixture.impactChain.map(n=>({...n,basis:'inferred' as const})),explicitlyMentionedSymbols:['NVDA'],inferredSymbols:[],relatedPersonIds:['jensen-huang'],relatedTopics:['AI'],eventType:'product',impactDirection:'uncertain',impactLevel:'low',conclusion:'需求可能影響供應鏈。',reasoning:'需求→半導體→NVDA，仍需觀察採購落實。'};
 const response=(value:unknown)=>new Response(JSON.stringify({choices:[{finish_reason:'stop',message:{content:JSON.stringify(value)}}]}));
 const provider=(fetcher:typeof fetch)=>createNewsAnalysisProvider({fetcher,apiKey:()=> 'test-only-key'});
+test('only verbatim evidence from a single provider input field may contain trading terms',async()=>{
+  const news={...item,title:'Jim Cramer says buy NVIDIA',summary:'報導提到買進 NVIDIA 的建議'};
+  const analyze=(quote:string,changes:Record<string,unknown>={})=>provider(async()=>response({
+    ...market,securityImpacts:[{...directFixture,evidenceQuote:quote}],...changes,
+  })).analyzeNews(news,people,['NVDA']);
+  for(const quote of ['buy NVIDIA','買進 NVIDIA']){
+    const analysis=await analyze(quote);
+    assert.equal(analysis.securityImpacts?.[0].evidenceQuote,quote);
+  }
+  const blocked=(err:unknown)=>err instanceof NewsAnalysisError && err.code==='output_guard';
+  for(const quote of ['buy NVIDIA now','BUY NVIDIA','buy NVIDIA\n報導']) {
+    await assert.rejects(analyze(quote),blocked);
+  }
+  for(const changes of [
+    {conclusion:'buy NVIDIA'},{reasoning:'buy NVIDIA'},{bullCase:'buy NVIDIA'},
+    {watchFactors:[{...deepFixture.watchFactors[0],reason:'買進 NVIDIA'}]},
+    {securityImpacts:[{...directFixture,evidenceQuote:'buy NVIDIA',reason:'buy NVIDIA'}]},
+  ]) await assert.rejects(analyze('buy NVIDIA',changes),blocked);
+});
 test('valid structured result including uncertain is returned',async()=>{
   assert.deepEqual(await provider(async()=>response(market)).analyzeNews(item,people,['NVDA','QQQ']),market);
 });

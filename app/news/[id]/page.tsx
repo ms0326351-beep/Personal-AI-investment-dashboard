@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getNewsDetail, newsSourceUrl } from '@/lib/services/newsDetailService';
+import { newsQuoteSource } from '@/lib/utils/newsAnalysisInput';
 import { NewsAIAnalysisPanel } from '@/components/dashboard/NewsAIAnalysisPanel';
 
 export const runtime='nodejs';
@@ -17,7 +18,7 @@ export default async function NewsDetail({params}:{params:Promise<{id:string}>})
       <p>{news.summary || '來源未提供摘要，請閱讀原始新聞。'}</p>
       {news.contentSnippet&&news.contentSnippet!==news.summary&&<p>{news.contentSnippet}</p>}
       {url&&<p><a className="text-link" href={url} target="_blank" rel="noopener noreferrer">閱讀原始新聞 ↗</a></p>}
-      <NewsAIAnalysisPanel newsId={news.id}/>
+      <NewsAIAnalysisPanel source={newsQuoteSource(news)} newsId={news.id}/>
     </article>
   </>;
 }

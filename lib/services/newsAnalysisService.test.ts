@@ -7,6 +7,7 @@ import type { NewsItem, Holding } from '../types';
 import type { MarketImpactAnalysis } from '../types/newsAnalysis';
 import { deepFixture, directFixture, indirectFixture } from '../utils/deepNewsAnalysis.fixture';
 import { NewsAnalysisError } from './ai/newsAnalysisError';
+import { isNewsAIResponse } from '../utils/newsAnalysisValidation';
 const item:NewsItem={id:'rss-first',title:'NVIDIA discusses Fed rate cut',summary:'Jensen Huang discusses demand.',source:'Test',publishedAt:'2026-09-14T00:00:00Z',relatedSymbols:['NVDA'],relatedPersonIds:['jensen-huang'],origin:'rss'};
 const market:MarketImpactAnalysis={...deepFixture,securityImpacts:[{...directFixture,evidenceQuote:'NVIDIA'},{...indirectFixture,symbol:'QQQ',linkage:'macro',anchorSymbol:'',evidenceQuote:'Fed rate cut'}],explicitlyMentionedSymbols:['NVDA'],inferredSymbols:['QQQ'],relatedPersonIds:['jensen-huang'],relatedTopics:['AI'],eventType:'monetary-policy',impactDirection:'uncertain',impactLevel:'low',conclusion:'可能影響供應鏈。',reasoning:'需求→半導體→NVDA，仍需觀察。'};
 const holding:Holding={id:'private-holding',symbol:'NVDA',shares:123.456,avgCost:765.432,buyDate:'2021-02-03'};
@@ -27,6 +28,37 @@ test('repeat and concurrent calls share one provider invocation; portfolio stays
   const c=await service.getOrCreateAnalysis(item,[],[]);
   assert.equal(calls,1);assert.equal(a.portfolio?.portfolioRelevance,'direct');assert.equal(b.portfolio?.portfolioRelevance,'indirect');assert.equal(c.portfolio?.portfolioRelevance,'none');
   assert.deepEqual(a.portfolio?.affectedHoldings,[holding]);
+});
+test('quoted buy survives cache and holding validation only with the matching source',async()=>{
+  const news={...item,title:'Cramer says buy NVIDIA'};
+  let calls=0;
+  const service=setup({async analyzeNews(){
+    calls++;
+    return {...market,securityImpacts:[{...directFixture,evidenceQuote:'buy NVIDIA'}]};
+  }});
+  for(let i=0;i<2;i++){
+    const result=await service.getOrCreateAnalysis(news,[holding],[]);
+    assert.equal(result.portfolio?.holdingImpacts?.[0].evidenceQuote,'buy NVIDIA');
+    assert.ok(isNewsAIResponse(result,news));
+    assert.equal(isNewsAIResponse(result,item),false);
+    assert.equal(isNewsAIResponse(result),false);
+  }
+  assert.equal(calls,1);
+});
+test('output_guard blocks even explicit retries for 24 hours',async()=>{
+  const blobs=store();
+  let time=Date.parse('2026-12-15T00:00:00Z'),calls=0;
+  const service=setup({async analyzeNews(){calls++;throw new NewsAnalysisError('output_guard','請重試');}},
+    {cache:createNewsAnalysisCache(()=>blobs,()=>time),now:()=>time});
+  const first=await service.getOrCreateAnalysis(item,[],[]);
+  assert.equal(first.unavailableReason,'此新聞含有交易建議字眼，系統不提供分析');
+  assert.equal(first.retryAt,undefined);
+  time+=86400000-1;
+  assert.equal((await service.getOrCreateAnalysis(item,[],[],true)).errorCode,'output_guard');
+  assert.equal(calls,1);
+  time++;
+  await service.getOrCreateAnalysis(item,[],[]);
+  assert.equal(calls,2);
 });
 test('provider failure is cached unavailable without error details',async()=>{
   let calls=0;const service=setup({async analyzeNews(){calls++;throw Error('secret-provider-detail')}});

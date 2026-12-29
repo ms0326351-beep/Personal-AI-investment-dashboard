@@ -49,8 +49,8 @@ export async function requestPersonalAnalysis(newsId:string,retry=false,storage:
   const repo=createPersonalInvestmentRepository(storage,securities.map(s=>s.symbol));
   if(!repo.load().ok) return {result:{...result,portfolio:null},personalStatus:'error'};
   const {holdings,watchlist}=repo.getState().snapshot;
-  const portfolio=computeNewsPortfolioImpact(result.market,holdings,watchlist);
   const indirect0050=computeNews0050Impact(result.market,holdings,Date.now());
+  const portfolio=computeNewsPortfolioImpact(result.market,holdings,watchlist,indirect0050);
   return {result:{...result,portfolio},indirect0050,personalStatus:holdings.length || watchlist.length ? undefined : 'empty'};
 }
 
@@ -125,7 +125,7 @@ export function NewsAIAnalysisContent({result,personalStatus,indirect0050,price0
           {!!market.relatedTopics.length && <div><p>相關產業／技術主題（待核對）：{market.relatedTopics.join('、')}</p><p className="news-ai-notice">若相關需求、採用或供應條件成立，才可能形成產業與未來技術影響；主題關聯不代表趨勢已實現。</p></div>}
           <p>影響傳導推論與依據（待核對）：{market.reasoning}</p>
         </section>
-        <DeepImpactChain market={market} holdings={portfolio?.holdingImpacts ?? []}/>
+        <DeepImpactChain market={market} holdings={portfolio?.holdingImpacts ?? []} indirect0050={indirect0050}/>
         <DeepScenarios market={market}/>
         <WatchFactors factors={market.watchFactors}/>
         <AnalysisLimitations market={market}/>

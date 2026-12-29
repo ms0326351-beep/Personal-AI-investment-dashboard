@@ -27,6 +27,26 @@ const serverAnalysis={...result,market:{...result.market!,securityImpacts:[direc
 const lots0050=[{...localHolding,symbol:'0050',shares:60},{...localHolding,id:'second-lot',symbol:'0050',shares:40}];
 const tsmcMarket={...serverAnalysis.market,explicitlyMentionedSymbols:['2330'],inferredSymbols:[],securityImpacts:[]};
 
+test('0050 and a watched constituent agree in the conclusion and final local match',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>Response.json(result));
+  const panel=await requestPersonalAnalysis(result.newsId,false,localStore(lots0050,['2330']));
+  const html=renderToStaticMarkup(createElement(NewsAIAnalysisContent,panel));
+  const explanation='透過 0050 間接相關：台積電 2330 佔 0050 59.92%';
+  assert.equal(panel.result?.portfolio?.portfolioRelevance,'indirect');
+  assert.ok(html.includes('與觀察清單 2330 有關。'+explanation));
+  assert.ok(html.includes('我的持股 · 本機資料比對</span><strong>'+explanation));
+  assert.doesNotMatch(html,/未找到足夠關聯依據|目前持股未有足夠關聯依據|目前沒有足夠資料確認直接影響/);
+});
+
+test('watchlist without 0050 retains the original conclusion and final local match',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>Response.json(result));
+  const panel=await requestPersonalAnalysis(result.newsId,false,localStore([],['2330']));
+  const html=renderToStaticMarkup(createElement(NewsAIAnalysisContent,panel));
+  assert.match(html,/與觀察清單 2330 有關，目前持股未有足夠關聯依據。/);
+  assert.match(html,/我的持股 · 本機資料比對<\/span><strong>未找到足夠關聯依據/);
+  assert.doesNotMatch(html,/透過 0050/);
+});
+
 test('0050 aggregates lots and renders TSMC once, with only a public news POST',async t=>{
   const network=t.mock.method(globalThis,'fetch',async()=>Response.json({...result,market:tsmcMarket}));
   const panel=await requestPersonalAnalysis(result.newsId,false,localStore(lots0050));

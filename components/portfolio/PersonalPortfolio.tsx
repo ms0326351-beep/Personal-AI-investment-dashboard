@@ -131,7 +131,7 @@ function PortfolioEditor({ securities, fx }: { securities: Security[]; fx: FxSna
         })}</tbody>
       </table>
     </div>}
-    <p className="muted">個人持股尚未接上伺服器端新聞／ETF 曝險分析；下方曝險視角僅針對示範投組。</p>
+    <p className="muted">持有 0050 時，新聞 AI 會在此瀏覽器比對前 10 大成分股，顯示相關的間接影響。下方曝險視角僅分析示範投組。</p>
   </section>;
 }
 function PortfolioSummary({ securities, fx }: { securities: Security[]; fx: FxSnapshot }) {
@@ -195,7 +195,7 @@ function PortfolioSummary({ securities, fx }: { securities: Security[]; fx: FxSn
         </tr>)}</tbody>
       </table>
     </div>}
-    <p className="muted">新聞 AI、ETF／SEC 與進階關係分析尚未完整連接個人持股；既有示範研究結果不是本機個人分析。</p>
+    <p className="muted">新聞 AI 僅在此瀏覽器比對個人持股與觀察清單，並顯示持有 0050 時前 10 大成分股的間接影響。人物、SEC、完整 ETF 透視與進階關係分析尚未連接個人資料。</p>
   </section>;
 }
 export function PersonalPortfolio({ securities, fx, mode = 'manage' }: { securities: Security[]; fx: FxSnapshot; mode?: 'manage' | 'summary' }) {

@@ -8,3 +8,8 @@ node_modules/
 *.log
 *.mp4
 *.zip
+.agents/
+.claude/skills/agent-desktop*/
+skills-lock.json
+snapshot.json
+*.xlsx

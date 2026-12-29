@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import type { Security } from '@/lib/types';
 import { MarketStatus } from '@/components/ui/MarketStatus';
-import { number } from '@/lib/utils/formatters';
+import { price } from '@/lib/utils/formatters';
 import { PersonalInvestmentProvider, usePersonalInvestment } from '../portfolio/PersonalInvestmentProvider';
 import { PersonalInvestmentNotice } from '../portfolio/PersonalInvestmentNotice';
 
@@ -39,7 +39,7 @@ function WatchlistEditor({ securities }: { securities: Security[] }) {
         return <li key={symbol} style={{ padding: '12px 0', borderBottom: '1px solid var(--line)', display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
           <div style={{ flex: '1 1 180px', minWidth: 0 }}>
             <Link className="text-link" prefetch={false} href={'/stock/' + encodeURIComponent(symbol)}>{symbol} · {security?.name ?? '標的暫不可用'}</Link>
-            {security && Number.isFinite(security.price) ? <><p>{number(security.price)} {security.currency}</p><MarketStatus data={security} /></> : <p>報價暫不可用；個人清單仍保留。</p>}
+            {security && Number.isFinite(security.price) ? <><p>{price(security.price, security.currency)}</p><MarketStatus data={security} /></> : <p>報價暫不可用；個人清單仍保留。</p>}
           </div>
           <button type="button" disabled={!ready} aria-label={'移除個人觀察標的 ' + symbol} onClick={() => {
             if (window.confirm('確定從個人觀察清單移除 ' + symbol + '？')) run(repo => repo.removeWatchSymbol(symbol));

@@ -1,4 +1,5 @@
 import type { News0050Impact } from '@/lib/calculations/news0050Impact';
+import { describe0050Impact } from '@/lib/calculations/newsRelevance';
 import { money } from '@/lib/utils/formatters';
 import Link from 'next/link';
 import type { HoldingImpact, MarketImpactAnalysis, PortfolioImpactAnalysis, WatchFactor } from '@/lib/types/newsAnalysis';
@@ -48,12 +49,14 @@ export function TransmissionPath({steps}:{steps:string[]}) {
   return <ol className="news-ai-transmission" aria-label="AI 推論傳導路徑">{steps.map((step,i)=><li key={i}><span>{step}</span>{i<steps.length-1 && <span className="news-ai-path-arrow" aria-hidden="true">→</span>}</li>)}</ol>;
 }
 
-export function DeepImpactChain({market,holdings}:{market:MarketImpactAnalysis;holdings:HoldingImpact[]}) {
+export function DeepImpactChain({market,holdings,indirect0050}:{market:MarketImpactAnalysis;holdings:HoldingImpact[];indirect0050?:News0050Impact}) {
+  const matches=holdings.map(h=>`${h.symbol} ${h.name}`);
+  if(indirect0050) matches.push(describe0050Impact(indirect0050));
   return <section className="news-ai-card" aria-label="影響傳導路徑"><h4>影響傳導路徑</h4>
     {market.impactChain?.length?<ol className="news-ai-chain">{market.impactChain.map((node,i)=><li key={i}>
       <span className="news-ai-node-type">{stages[node.stage]} · {node.basis==='reported'?'新聞描述':'AI 推論'}</span><strong>{node.label}</strong><p>{node.explanation}</p>
     </li>)}<li><span className="news-ai-node-type">我的持股 · 本機資料比對</span>
-      <strong>{holdings.length?holdings.map(h=>`${h.symbol} ${h.name}`).join('、'):'未找到足夠關聯依據'}</strong>
+      <strong>{matches.length?matches.join('、'):'未找到足夠關聯依據'}</strong>
       <p>關聯不代表價格必然變動。</p>
     </li></ol>:<p className="news-ai-secondary">此份分析沒有結構化傳導路徑。{market.reasoning}</p>}
     {!!holdings.length && <div className="news-ai-holding-paths">{holdings.map(h=><section key={h.symbol}>
@@ -89,8 +92,8 @@ export function PortfolioOverview({portfolio,indirect0050,price0050}:{indirect00
       <h5><Link prefetch={false} href={`/stock/${encodeURIComponent(h.symbol)}`}>{h.symbol} {h.name}</Link></h5>
       <div className="news-ai-metrics"><span>{h.relationship==='direct'?'直接關聯':'間接關聯（推論）'}</span><span>{directions[h.impactDirection]}</span><span>影響程度：{levels[h.impactLevel]}</span></div>
       <p className="news-ai-brief-reason"><strong>原因：</strong>{h.reason}</p><TransmissionPath steps={h.transmissionPath}/>
-    </article>)}</div>:indirect0050 && portfolio?.portfolioRelevance==='none' ? null : <>
-      <p>目前沒有足夠資料確認直接影響</p>
+    </article>)}</div>:<>
+      {!indirect0050 && <p>目前沒有足夠資料確認直接影響</p>}
       <p className="news-ai-secondary">{portfolio?.portfolioConclusion || '目前沒有可用的持股關聯分析。'}</p>
       {portfolio && !portfolio.holdingImpacts && !!portfolio.affectedHoldings.length && <p className="news-ai-secondary">舊版分析涉及 {Array.from(new Set(portfolio.affectedHoldings.map(h=>h.symbol))).join('、')}，未提供逐檔傳導資料，不補推個別影響。</p>}
     </>}
